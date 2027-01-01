@@ -161,27 +161,27 @@ final class GoogleSession {
             return;
         }
         loginId=n;
-        cancel=new CancellationSignal();
         usingSheet=alternate;
-        stage(n,usingSheet?"G2":"G");
+        if(!alternate){
+            loginWeb(n);
+            return;
+        }
+        cancel=new CancellationSignal();
+        stage(n,"G2");
         timer.postDelayed(overdue,60000);
         try{
             String client=activity.getString(R.string.default_web_client_id);
-            GetCredentialRequest.Builder builder=new GetCredentialRequest.Builder();
-            if(usingSheet){
-                builder.addCredentialOption(new GetGoogleIdOption.Builder()
-                    .setServerClientId(client).setFilterByAuthorizedAccounts(false)
-                    .setAutoSelectEnabled(false).build());
-            }else builder.addCredentialOption(new GetSignInWithGoogleOption.Builder(client).build());
-            GetCredentialRequest req=builder.build();
+            GetCredentialRequest req=new GetCredentialRequest.Builder()
+                .addCredentialOption(new GetSignInWithGoogleOption.Builder(client).build())
+                .build();
             credentials.getCredentialAsync(activity,req,cancel,command->timer.post(command),
                 new CredentialManagerCallback<GetCredentialResponse,GetCredentialException>(){
                     @Override public void onError(GetCredentialException error){
                         if(n!=loginId||verifying)return;
                         String note=error instanceof GetCredentialCancellationException ?
                             "Proses masuk berhenti. Anda bisa mencoba lagi." :
-                            "Coba metode masuk lainnya atau periksa Layanan Google Play.";
-                        fail(n,(usingSheet?"G2":"G")+" • "+code(error)+" • "+note);
+                            "Coba tombol Masuk dengan Google di atas.";
+                        fail(n,"G2 • "+code(error)+" • "+note);
                     }
                     @Override public void onResult(GetCredentialResponse response){
                         if(n!=loginId||!active()||verifying||activity.isFinishing())return;
@@ -215,7 +215,38 @@ final class GoogleSession {
                         });
                     }
                 });
-        }catch(Exception e){fail(n,"G • "+code(e)+" • MaMinders gagal membuka pemilih akun.");}
+        }catch(Exception e){fail(n,"G2 • "+code(e)+" • MaMinders gagal membuka pemilih akun.");}
+    }
+    private void loginWeb(int n){
+        cancel=null;
+        stage(n,"G");
+        timer.postDelayed(overdue,120000);
+        try{
+            OAuthProvider.Builder provider=OAuthProvider.newBuilder("google.com");
+            provider.addCustomParameter("prompt","select_account");
+            com.google.android.gms.tasks.Task<AuthResult> pending=auth.getPendingAuthResult();
+            com.google.android.gms.tasks.Task<AuthResult> task=pending!=null
+                ? pending
+                : auth.startActivityForSignInWithProvider(activity,provider.build());
+            task.addOnSuccessListener(activity,result->{
+                if(n!=loginId||!active()||activity.isFinishing())return;
+                FirebaseUser user=result!=null?result.getUser():auth.getCurrentUser();
+                if(user==null){
+                    fail(n,"F • Akun Google belum terbaca. Coba lagi.");
+                    return;
+                }
+                stage(n,"P");
+                timer.removeCallbacks(overdue);
+                loginId=-1;
+                verifying=false;
+                restart(key(user.getUid()));
+            }).addOnFailureListener(activity,e->{
+                if(n!=loginId||verifying)return;
+                fail(n,"G • "+code(e)+" • Proses masuk browser berhenti. Coba lagi.");
+            });
+        }catch(Exception e){
+            fail(n,"G • "+code(e)+" • MaMinders gagal membuka browser login.");
+        }
     }
     private void remote(int n,String operation,String revision,String body){
         io.execute(()->{
