@@ -1,9 +1,10 @@
-/* MaMind v0.8.1 — Alarm Terpisah, Hybrid SFX (Morning Dew Drag + 3 MP3 Asli), Micro-Shake, Haptik & Jeda Maskot 1,8s */
+/* MaMind v1.0 — Alarm Terpisah, Native Alarm Stream + Ducking, Hybrid SFX, Micro-Shake & Haptik */
 function mmLoadAlarms() {
   return fetchLocal('mm_alarms_v1', []) || [];
 }
 function mmSaveAlarms(list) {
   writeLocal('mm_alarms_v1', list);
+  if (typeof mmSyncNativeSchedules === 'function') mmSyncNativeSchedules();
 }
 function mmAddAlarm({ time, date = '', label = 'Alarm', routine = false, days = [0, 1, 2, 3, 4, 5, 6], tone = '', enabled = true }) {
   const list = mmLoadAlarms();
@@ -31,7 +32,23 @@ function mmToggleAlarm(id) {
   if (a) { a.enabled = !a.enabled; mmSaveAlarms(list); }
 }
 
-/* Unified Haptics Helper (Web Vibrate + Android Native Bridge Ready) */
+/* Reconcile one-time alarms dismissed natively while APK was closed */
+setTimeout(() => {
+  try {
+    if (window.MaMindNative && typeof window.MaMindNative.consumeRemovedAlarms === 'function') {
+      const removed = JSON.parse(window.MaMindNative.consumeRemovedAlarms() || '[]');
+      if (Array.isArray(removed) && removed.length) {
+        const remSet = new Set(removed);
+        const filtered = mmLoadAlarms().filter(a => !remSet.has(a.id));
+        writeLocal('mm_alarms_v1', filtered);
+        if (typeof render === 'function') render();
+      }
+    }
+    if (typeof mmSyncNativeSchedules === 'function') mmSyncNativeSchedules();
+  } catch {}
+}, 700);
+
+/* Unified Haptics Helper (Web Vibrate + Android Native Bridge) */
 function mmHaptic(type = 'tick') {
   try {
     if (window.MaMindNative && typeof window.MaMindNative.haptic === 'function') {
@@ -43,6 +60,28 @@ function mmHaptic(type = 'tick') {
       else if (type === 'hit') navigator.vibrate(18);
       else navigator.vibrate(10);
     }
+  } catch {}
+}
+
+/* Native Alarm-Stream Audio Helpers (uses USAGE_ALARM on Android, falls back to Web mmPlayTone) */
+function mmStartRingAudio(kind, toneId, loop) {
+  try {
+    if (window.MaMindNative && typeof window.MaMindNative.playAlarmTone === 'function') {
+      window.MaMindNative.playAlarmTone(kind, toneId || '', !!loop);
+      return;
+    }
+  } catch {}
+  if (typeof mmPlayTone === 'function') mmPlayTone(toneId, { loop: !!loop, category: kind });
+}
+
+function mmStopRingAudio() {
+  try {
+    if (window.MaMindNative && typeof window.MaMindNative.stopAlarmTone === 'function') {
+      window.MaMindNative.stopAlarmTone();
+    }
+  } catch {}
+  try {
+    if (typeof mmStopTone === 'function') mmStopTone();
   } catch {}
 }
 
@@ -88,12 +127,12 @@ const mmRingSfx = (() => {
     osc.frequency.setValueAtTime(freq, now);
     osc.frequency.exponentialRampToValueAtTime(freq * 1.015, now + 0.08);
     g.gain.setValueAtTime(0.0001, now);
-    g.gain.linearRampToValueAtTime(kind === 'sholat' ? 0.065 : 0.09, now + 0.008);
-    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+    g.gain.linearRampToValueAtTime(kind === 'sholat' ? 0.16 : 0.22, now + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.15);
     osc.connect(g);
     g.connect(ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.16);
+    osc.stop(now + 0.17);
   }
 
   function playFallbackDone(kind) {
@@ -109,7 +148,7 @@ const mmRingSfx = (() => {
       osc.type = 'sine';
       osc.frequency.setValueAtTime(freq, now);
       g.gain.setValueAtTime(0.0001, now);
-      g.gain.linearRampToValueAtTime(0.11, now + 0.012);
+      g.gain.linearRampToValueAtTime(0.22, now + 0.012);
       g.gain.exponentialRampToValueAtTime(0.0001, now + 0.36);
       osc.connect(g);
       g.connect(ctx.destination);
@@ -122,7 +161,7 @@ const mmRingSfx = (() => {
     const src = MP3_MAP[kind] || MP3_MAP.agenda;
     try {
       const a = audioPool[kind] ? audioPool[kind].cloneNode(true) : new Audio(src);
-      a.volume = 0.92;
+      a.volume = 1.0;
       const p = a.play();
       if (p && typeof p.catch === 'function') {
         p.catch(() => playFallbackDone(kind));
@@ -134,6 +173,11 @@ const mmRingSfx = (() => {
 
   function duckActiveTone(level) {
     const vol = Math.max(0.05, Math.min(1, level));
+    try {
+      if (window.MaMindNative && typeof window.MaMindNative.duckAlarmTone === 'function') {
+        window.MaMindNative.duckAlarmTone(vol);
+      }
+    } catch {}
     try {
       if (typeof mmActiveAudio !== 'undefined' && mmActiveAudio) mmActiveAudio.volume = vol;
     } catch {}
@@ -156,14 +200,15 @@ function alarmCard() {
   const rowsHtml = list.length
     ? '<div class="mm-alarm-list">' + list.map(a => {
         const sub = a.routine
-          ? (a.days.length === 7 ? 'Rutin · Setiap hari' : 'Rutin · ' + a.days.map(d => dayNames[d]).join(', '))
-          : ((a.date && a.date !== TODAY ? sdate(a.date) + ' · ' : '') + 'Sekali pakai (otomatis terhapus)');
+          ? (a.days.length === 7 ? 'Setiap hari' : a.days.map(d => dayNames[d]).join(', '))
+          : (a.date && a.date !== TODAY ? sdate(a.date) : '');
+        const metaLine = sub ? (safe(a.label) + ' · ' + safe(sub)) : safe(a.label);
         return '<div class="mm-alarm-row' + (a.enabled ? '' : ' is-off') + '">' +
           '<button type="button" class="grow" style="text-align:left" data-act="mmEditAlarm" data-val="' + safe(a.id) + '">' +
             '<div class="mm-alarm-time">' + safe(a.time.replace(':', '.')) +
               '<span class="mm-alarm-tag">' + (a.routine ? 'Rutin' : 'Sekali') + '</span>' +
             '</div>' +
-            '<div class="mm-alarm-sub">' + safe(a.label) + ' · ' + safe(sub) + '</div>' +
+            '<div class="mm-alarm-sub">' + metaLine + '</div>' +
           '</button>' +
           '<div class="row">' +
             btn('Uji', 'mmTestAlarmItem', 'mm-pill-btn', 'data-val="' + safe(a.id) + '"') +
@@ -171,7 +216,7 @@ function alarmCard() {
           '</div>' +
         '</div>';
       }).join('') + '</div>'
-    : hint('Belum ada alarm aktif. Ketuk + Alarm, atau tahan tombol + bawah lalu geser ke kiri untuk pasang lewat suara.');
+    : hint('Belum ada alarm.');
 
   return '<section class="card">' +
     '<div class="sectionhead"><h2>Alarm</h2>' +
@@ -194,16 +239,16 @@ function mmOpenAlarmEditor(id = '', prefill = null) {
     sheetTitle(existing ? 'Ubah Alarm' : 'Buat Alarm') +
     '<form id="mmAlarmForm" class="stack" data-alarm-id="' + safe(existing?.id || '') + '">' +
       input('mmAlarmTime', 'Jam alarm', src.time || '06:00', 'time', 'required') +
-      input('mmAlarmLabel', 'Label alarm', src.label || '', 'text', 'maxlength="80" placeholder="Mis. Bangun subuh / Power nap"') +
-      toggle('mmAlarmRoutine', 'Ulangi rutin (jika mati, otomatis terhapus setelah berbunyi)', !!src.routine) +
+      input('mmAlarmLabel', 'Label', src.label || '', 'text', 'maxlength="80" placeholder="Mis. Bangun subuh"') +
+      toggle('mmAlarmRoutine', 'Ulangi rutin', !!src.routine) +
       '<div id="mmAlarmDaysWrap" ' + (src.routine ? '' : 'hidden') + '>' +
-        '<span class="labels">Hari pengulangan</span>' +
+        '<span class="labels">Hari</span>' +
         '<div class="chips">' + dayNames.map((d, idx) =>
           '<label class="chip" style="cursor:pointer"><input type="checkbox" name="mmAlarmDay" value="' + idx + '" ' + ((src.days || []).includes(idx) ? 'checked' : '') + ' style="margin-right:5px">' + d + '</label>'
         ).join('') + '</div>' +
       '</div>' +
-      select('mmAlarmTone', 'Nada dering alarm', toneOpts, src.tone || mmTonePrefs().alarm) +
-      submit(existing ? 'Simpan perubahan' : 'Pasang alarm') +
+      select('mmAlarmTone', 'Nada dering', toneOpts, src.tone || mmTonePrefs().alarm) +
+      submit(existing ? 'Simpan' : 'Pasang alarm') +
       (existing ? btn('Hapus alarm', 'mmDeleteAlarm', 'link danger', 'data-val="' + safe(existing.id) + '"') : '') +
     '</form>'
   );
@@ -225,7 +270,7 @@ function mmOpenAlarmEditor(id = '', prefill = null) {
     }
     closeSheet();
     render();
-    notify('Alarm ' + tVal.replace(':', '.') + ' dipasang (' + (routine ? 'Rutin' : 'Sekali pakai') + ').');
+    notify('Alarm ' + tVal.replace(':', '.') + ' dipasang.');
   };
 }
 
@@ -246,7 +291,7 @@ function mmSpawnBurst(cx, cy) {
   }
 }
 
-/* Fullscreen Animated Ring Screen — Hybrid SFX, Ducking, Micro-Shake, Haptics & 1.8s Mascot Delay */
+/* Fullscreen Animated Ring Screen — Native Alarm Stream, Hybrid SFX, Ducking, Micro-Shake & Haptics */
 function mmOpenRingScreen(opts = {}) {
   const existing = $('mm-ring-screen');
   if (existing) existing.remove();
@@ -256,21 +301,21 @@ function mmOpenRingScreen(opts = {}) {
   const now = new Date();
   const clockStr = (opts.clock || (String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0'))).replace(':', '.');
   const title = opts.title || (kind === 'sholat' ? 'Waktu Sholat ' + sholatName : 'Pengingat MaMind');
-  const subtitle = opts.subtitle || (kind === 'sholat' ? (opts.city || 'Bandung') + ' · Standar Kemenag RI' : 'MaMind · Manage & Remind');
+  const subtitle = opts.subtitle || (kind === 'sholat' ? (opts.city || 'Bandung') + ' · Kemenag RI' : 'MaMind');
   const phrase = mmPickPhrase(kind, { title, sholatName });
 
   mmRingSfx.preload(kind);
 
   if (kind === 'sholat') {
-    if (mmSholatCfg().adzanSound) mmPlayTone(mmTonePrefs().sholat, { loop: false, category: 'sholat' });
+    if (mmSholatCfg().adzanSound) mmStartRingAudio('sholat', mmTonePrefs().sholat, false);
   } else if (kind === 'alarm') {
-    mmPlayTone(opts.tone || mmTonePrefs().alarm, { loop: true, category: 'alarm' });
+    mmStartRingAudio('alarm', opts.tone || mmTonePrefs().alarm, true);
   } else {
-    mmPlayTone(opts.tone || mmTonePrefs().agenda, { loop: true, category: 'agenda' });
+    mmStartRingAudio('agenda', opts.tone || mmTonePrefs().agenda, true);
   }
 
   const bgClass = kind === 'sholat' ? ('mm-sky-' + sholatName) : (kind === 'agenda' ? 'mm-ring-bg-agenda' : 'mm-ring-bg-alarm');
-  const chipLabel = kind === 'sholat' ? ('Sholat ' + sholatName) : (kind === 'agenda' ? (opts.group || 'Pengingat Agenda') : (opts.routine ? 'Alarm Rutin' : 'Alarm Sekali Pakai'));
+  const chipLabel = kind === 'sholat' ? ('Sholat ' + sholatName) : (kind === 'agenda' ? (opts.group || 'Pengingat Agenda') : (opts.routine ? 'Alarm Rutin' : 'Alarm'));
   const swipeText = kind === 'sholat' ? 'Geser · Sudah Sholat' : (kind === 'agenda' ? 'Geser · Selesai' : 'Geser · Matikan Alarm');
   const knobIcon = kind === 'sholat' ? ic('MoonStar') : (kind === 'agenda' ? ic('Bell') : ic('AlarmClock'));
 
@@ -318,7 +363,7 @@ function mmOpenRingScreen(opts = {}) {
   function dismissWithMascotDelay(replyText, { happy = false, toastMsg = '' } = {}) {
     if (closing) return;
     closing = true;
-    mmStopTone();
+    mmStopRingAudio();
     if (replyText) bubble.textContent = replyText;
     if (happy) mascot.innerHTML = mmFullCatSVG(kind, true);
     if (bottomWrap) bottomWrap.classList.add('is-fading');
@@ -332,7 +377,6 @@ function mmOpenRingScreen(opts = {}) {
       }, 200);
     };
 
-    // Silent tap-to-skip (no extra instructional text on screen)
     setTimeout(() => {
       el.addEventListener('pointerdown', closeNow, { once: true });
     }, 140);
@@ -341,7 +385,7 @@ function mmOpenRingScreen(opts = {}) {
   }
 
   function finishDismiss(cx, cy) {
-    mmStopTone();
+    mmStopRingAudio();
     mmHaptic('success');
     mmRingSfx.playDone(kind);
     mmSpawnBurst(cx, cy);
@@ -353,7 +397,7 @@ function mmOpenRingScreen(opts = {}) {
       if (opts.alarmId && !opts.routine) {
         mmRemoveAlarm(opts.alarmId);
         render();
-        toastMsg = 'Alarm sekali pakai dimatikan & otomatis dihapus.';
+        toastMsg = 'Alarm dimatikan.';
       } else {
         toastMsg = 'Alarm dimatikan.';
       }
@@ -376,7 +420,7 @@ function mmOpenRingScreen(opts = {}) {
     lastStep = 0;
     startX = e.clientX - currentX;
     knob.setPointerCapture(e.pointerId);
-    mmRingSfx.duckActiveTone(0.22);
+    mmRingSfx.duckActiveTone(0.15);
     mmRingSfx.playDragStep(kind, 0);
   });
 
@@ -461,23 +505,25 @@ function mmOpenRingScreen(opts = {}) {
   }
 
   $('mmRingClose').onclick = () => {
-    mmStopTone();
+    mmStopRingAudio();
     el.remove();
   };
 }
 
-// Standalone alarm minute ticker (checks every 15s)
+// Standalone alarm minute ticker (Web only; Android Native uses AlarmManager)
 setInterval(() => {
+  if (window.MaMindNative && typeof window.MaMindNative.syncExtraSchedules === 'function') return;
   const now = new Date();
   const hm = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+  const todayStr = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
   const dow = now.getDay();
   const fired = fetchLocal('mm_alarm_fired', {}) || {};
-  const stampKey = TODAY + '_' + hm;
+  const stampKey = todayStr + '_' + hm;
 
   for (const a of mmLoadAlarms()) {
     if (!a.enabled || a.time !== hm) continue;
     if (a.routine && !a.days.includes(dow)) continue;
-    if (!a.routine && a.date && a.date !== TODAY) continue;
+    if (!a.routine && a.date && a.date !== todayStr) continue;
     const fk = a.id + '_' + stampKey;
     if (fired[fk]) continue;
     fired[fk] = 1;
@@ -489,7 +535,7 @@ setInterval(() => {
       tone: a.tone,
       clock: a.time,
       title: a.label,
-      subtitle: a.routine ? 'Alarm Rutin MaMind' : 'Alarm Sekali Pakai · Otomatis terhapus saat dimatikan'
+      subtitle: a.routine ? 'Alarm Rutin' : 'Alarm'
     });
   }
 }, 15000);
@@ -515,6 +561,6 @@ Object.assign(deskActions, {
   mmVoiceAlarm: () => { if (typeof mmOpenSmartVoice === 'function') mmOpenSmartVoice({ mode: 'alarm', autoStart: true }); },
   mmTestAlarmItem: id => {
     const a = mmLoadAlarms().find(x => x.id === id);
-    if (a) mmOpenRingScreen({ kind: 'alarm', alarmId: '', routine: true, tone: a.tone, clock: a.time, title: a.label, subtitle: 'Pratinjau Alarm MaMind' });
+    if (a) mmOpenRingScreen({ kind: 'alarm', alarmId: '', routine: true, tone: a.tone, clock: a.time, title: a.label, subtitle: 'Pratinjau Alarm' });
   }
 });

@@ -16,7 +16,11 @@ final class Plan {
     static JSONObject obj(JSONObject o,String k){JSONObject j=o.optJSONObject(k);return j==null?new JSONObject():j;}
     static JSONArray arr(JSONObject o,String k){JSONArray a=o.optJSONArray(k);return a==null?new JSONArray():a;}
     static boolean active(JSONObject t){return t!=null&&!t.optBoolean("done")&&!t.optBoolean("cancel")&&!t.optString("due").isEmpty();}
-    static boolean audible(String step){return step.startsWith("a")||step.equals("test");}
+    static boolean audible(String step){return step!=null&&(step.startsWith("a")||step.equals("test"));}
+    static boolean audible(JSONObject t,String step){
+        if(audible(step))return true;
+        return "due".equals(step)&&t!=null&&t.optBoolean("alarm",true);
+    }
     static int minutes(String step){
         switch(step){
             case "d3":return 4320;
@@ -58,8 +62,8 @@ final class Plan {
         if(!out.contains("a0"))out.add("due");return out;
     }
     static boolean quiet(JSONObject cfg,JSONObject task,long when,ZoneId z){
-        if(task.optBoolean("override"))return false;
-        if(cfg.optBoolean("focus")&&!"high".equals(task.optString("priority")))return true;
+        if(task!=null&&task.optBoolean("override"))return false;
+        if(cfg.optBoolean("focus")&&(task==null||!"high".equals(task.optString("priority"))))return true;
         if(!cfg.optBoolean("quiet"))return false;
         LocalTime time=Instant.ofEpochMilli(when).atZone(z).toLocalTime();
         LocalTime start=LocalTime.parse(cfg.optString("from","22:00")),end=LocalTime.parse(cfg.optString("to","06:00"));
@@ -70,22 +74,23 @@ final class Plan {
         List<JSONObject> lines=new ArrayList<>();
         for(String key:steps(t)){
             long when=at(t,key,z);
-            boolean silent=audible(key)&&quiet(cfg,t,when,z);
-            if(when>now)lines.add(new JSONObject().put("key",key).put("at",fmt(when,z)).put("sound",audible(key)&&!silent).put("quiet",silent).put("label",what(key,t)));
+            boolean aud=audible(t,key);
+            boolean silent=aud&&quiet(cfg,t,when,z);
+            if(when>now)lines.add(new JSONObject().put("key",key).put("at",fmt(when,z)).put("sound",aud&&!silent).put("quiet",silent).put("label",what(key,t)));
         }
         Collections.sort(lines,Comparator.comparing(x->x.optString("at")));return new JSONArray(lines);
     }
     static String what(String step,JSONObject t){
         if(step.equals("begin"))return "Mulai mengerjakan";
         if(step.startsWith("c"))return "Ceklis · "+arr(t,"checks").optJSONObject(Integer.parseInt(step.substring(1))).optString("name");
-        if(step.equals("test"))return "Uji alarm MaMinders";
+        if(step.equals("test"))return "Uji alarm MaMind";
         if(step.startsWith("t"))return "Waktunya berangkat";
         if(step.startsWith("p"))return "Mulai bersiap";
-        if(step.equals("due"))return "Tenggat";
+        if(step.equals("due")||step.equals("due_late"))return "Tenggat";
         if(step.equals("later")||step.equals("aLater"))return "Pengingat lanjutan";
-        return audible(step)?"Alarm":"Notifikasi";
+        return audible(t,step)?"Alarm":"Notifikasi";
     }
-    static String label(String step){return step.equals("test")?"Uji alarm MaMinders":step.equals("due")?"Tenggat sekarang":"Pengingat MaMinders";}
+    static String label(String step){return step.equals("test")?"Uji alarm MaMind":step.equals("due")?"Tenggat sekarang":"Pengingat MaMind";}
     static String remaining(long delta){
         long n=(Math.abs(delta)+MIN-1)/MIN;
         if(n<=1&&delta<=0)return "Tenggat sekarang";

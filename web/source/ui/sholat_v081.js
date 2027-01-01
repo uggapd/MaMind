@@ -1,4 +1,4 @@
-/* MaMind v0.8.1 — Jadwal Sholat 5 Waktu Offline (Standar Kemenag RI) */
+/* MaMind v1.0 — Jadwal Sholat 5 Waktu Offline (Kemenag RI) + Native Android Bridge */
 const MM_CITIES = [
   { name: 'Bandung', lat: -6.9175, lon: 107.6191, tz: 7 },
   { name: 'Jakarta', lat: -6.2088, lon: 106.8456, tz: 7 },
@@ -27,12 +27,25 @@ const MM_CITIES = [
   { name: 'Jayapura', lat: -2.5916, lon: 140.6690, tz: 9 }
 ];
 
+function mmSyncNativeSchedules() {
+  try {
+    if (!window.MaMindNative || typeof window.MaMindNative.syncExtraSchedules !== 'function') return;
+    const payload = {
+      alarms: typeof mmLoadAlarms === 'function' ? mmLoadAlarms() : [],
+      sholat: typeof mmSholatCfg === 'function' ? mmSholatCfg() : {},
+      tones: typeof mmTonePrefs === 'function' ? mmTonePrefs() : {}
+    };
+    window.MaMindNative.syncExtraSchedules(JSON.stringify(payload));
+  } catch {}
+}
+
 function mmSholatCfg() {
   const def = { enabled: true, city: 'Bandung', lat: -6.9175, lon: 107.6191, tz: 7, preMinutes: 5, adzanSound: true };
   return { ...def, ...(fetchLocal('mm_sholat_cfg', {}) || {}) };
 }
 function mmSaveSholatCfg(next) {
   writeLocal('mm_sholat_cfg', { ...mmSholatCfg(), ...next });
+  mmSyncNativeSchedules();
 }
 
 // Astronomical prayer time calculation — Kemenag RI standard (Fajr 20°, Isha 18°, +2 min ihtiyati)
@@ -106,7 +119,7 @@ function sholatCard() {
   const cells = order.map(name => {
     const t = times[name];
     const isNext = next.name === name;
-    return '<button type="button" class="mm-sholat-cell' + (isNext ? ' is-next' : '') + '" data-act="mmPreviewSholat" data-val="' + name + '|' + t + '" title="Ketuk untuk pratinjau layar pengingat ' + name + '">' +
+    return '<button type="button" class="mm-sholat-cell' + (isNext ? ' is-next' : '') + '" data-act="mmPreviewSholat" data-val="' + name + '|' + t + '" title="Pratinjau ' + name + '">' +
       '<span>' + name + '</span><b>' + t.replace(':', '.') + '</b></button>';
   }).join('');
   return '<section class="card">' +
@@ -126,11 +139,11 @@ function openSholatSettings() {
     managerHeading('Pengaturan Sholat 5 Waktu', 'settings') +
     '<form id="mmSholatForm" class="stack">' +
       toggle('mmSholatOn', 'Aktifkan kartu & pengingat Sholat', sc.enabled) +
-      select('mmSholatCity', 'Kota (Offline Kemenag RI)', cityOpts, sc.city) +
-      btn('Deteksi lokasi GPS otomatis', 'mmSholatGPS', 'secondary') +
+      select('mmSholatCity', 'Kota (Kemenag RI)', cityOpts, sc.city) +
+      btn('Deteksi lokasi GPS', 'mmSholatGPS', 'secondary') +
       select('mmSholatPre', 'Notifikasi pra-adzan', { '0': 'Nonaktif', '5': '5 menit sebelum adzan', '10': '10 menit sebelum adzan', '15': '15 menit sebelum adzan' }, String(sc.preMinutes)) +
-      toggle('mmSholatAdzan', 'Putar suara adzan saat masuk waktu', sc.adzanSound) +
-      submit('Simpan pengaturan sholat') +
+      toggle('mmSholatAdzan', 'Putar suara adzan', sc.adzanSound) +
+      submit('Simpan') +
     '</form>'
   );
   $('mmSholatForm').onsubmit = e => {
@@ -146,7 +159,7 @@ function openSholatSettings() {
     });
     closeSheet();
     render();
-    notify('Pengaturan Sholat 5 Waktu disimpan.');
+    notify('Pengaturan Sholat disimpan.');
   };
 }
 
@@ -164,26 +177,29 @@ function mmDetectGPS() {
     mmSaveSholatCfg({ city: nearest.name + ' (GPS)', lat, lon, tz });
     openSholatSettings();
     render();
-    notify('Lokasi terdeteksi di sekitar ' + nearest.name + '.');
+    notify('Lokasi: ' + nearest.name + '.');
   }, () => notify('Izin lokasi ditolak. Pilih kota secara manual.'));
 }
 
-// Prayer reminder ticker (checks every 30s)
+// Sync native schedules shortly after load (ensures tones & alarms are loaded)
+setTimeout(mmSyncNativeSchedules, 900);
+
+// Prayer reminder ticker (Web only; Android Native handles exact AlarmManager scheduling)
 setInterval(() => {
+  if (window.MaMindNative && typeof window.MaMindNative.syncExtraSchedules === 'function') return;
   const sc = mmSholatCfg();
   if (!sc.enabled) return;
-  const times = mmTodaySholatTimes();
   const now = new Date();
-  const hm = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
-  const todayKey = TODAY;
+  const times = mmTodaySholatTimes();
+  const todayKey = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
   const fired = fetchLocal('mm_sholat_fired', {}) || {};
+  const curMin = now.getHours() * 60 + now.getMinutes();
 
   for (const [name, t] of Object.entries(times)) {
     const [th, tm] = t.split(':').map(Number);
     const targetMin = th * 60 + tm;
-    const curMin = now.getHours() * 60 + now.getMinutes();
 
-    if (sc.preMinutes > 0 && curMin === targetMin - sc.preMinutes) {
+    if (sc.preMinutes > 0 && curMin >= targetMin - sc.preMinutes && curMin < targetMin) {
       const pk = todayKey + '_pre_' + name;
       if (!fired[pk]) {
         fired[pk] = 1; writeLocal('mm_sholat_fired', fired);
@@ -194,12 +210,12 @@ setInterval(() => {
             urgency: 'urgent',
             badge: sc.preMinutes + ' mnt',
             title: sc.preMinutes + ' menit lagi Adzan ' + name,
-            body: 'Siap-siap wudhu yuk, ' + (shownName() || 'kamu') + '! Jadwal ' + sc.city + ' pukul ' + t.replace(':', '.') + '.'
+            body: 'Jadwal ' + sc.city + ' pukul ' + t.replace(':', '.') + ' · Siap-siap wudhu yuk!'
           });
         }
       }
     }
-    if (hm === t) {
+    if (curMin >= targetMin && curMin <= targetMin + 1) {
       const ak = todayKey + '_adzan_' + name;
       if (!fired[ak]) {
         fired[ak] = 1; writeLocal('mm_sholat_fired', fired);
@@ -210,13 +226,13 @@ setInterval(() => {
             clock: t,
             city: sc.city,
             title: 'Waktu Sholat ' + name,
-            subtitle: sc.city + ' · Standar Kemenag RI'
+            subtitle: sc.city + ' · Kemenag RI'
           });
         }
       }
     }
   }
-}, 30000);
+}, 15000);
 
 Object.assign(deskActions, {
   mmSholatSettings: openSholatSettings,
@@ -231,7 +247,7 @@ Object.assign(deskActions, {
         clock,
         city: sc.city,
         title: 'Waktu Sholat ' + name,
-        subtitle: sc.city + ' · Standar Kemenag RI'
+        subtitle: sc.city + ' · Kemenag RI'
       });
     }
   }

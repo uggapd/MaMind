@@ -16,7 +16,7 @@ final class Planner {
     }
     static JSONObject task(Context c,String id) {
         try {
-            if (id.equals(TEST)) return new JSONObject().put("id", TEST).put("title", "Alarm uji").put("due","").put("alarm",true);
+            if (TEST.equals(id)) return new JSONObject().put("id", TEST).put("title", "Uji Alarm MaMind").put("due","").put("alarm",true);
             JSONArray a = state(c).getJSONArray("tasks");
             for (int i=0;i<a.length();i++) if (a.getJSONObject(i).getString("id").equals(id)) return a.getJSONObject(i);
         } catch (JSONException ignored) {}
@@ -85,7 +85,7 @@ final class Planner {
     }
     static String signature(JSONObject t){
         JSONObject r=Plan.obj(t,"rules");
-        return t.optString("due")+"|"+t.optBoolean("done")+"|"+t.optBoolean("cancel")+"|"+r.optString("a")+"|"+r.optString("v")+"|"+t.optString("begin")+"|"+t.optInt("prep")+"|"+t.optInt("trip");
+        return t.optString("due")+"|"+t.optBoolean("done")+"|"+t.optBoolean("cancel")+"|"+t.optBoolean("alarm",true)+"|"+r.optString("a")+"|"+r.optString("v")+"|"+t.optString("begin")+"|"+t.optInt("prep")+"|"+t.optInt("trip");
     }
     static synchronized String save(Context c,String previous,String next)throws JSONException{
         JSONObject current=state(c),s=new JSONObject(next);
@@ -111,27 +111,29 @@ final class Planner {
     }
     static synchronized boolean handle(Context c,String id,String step,String action,long duration){
         try{
-            if(id.equals(TEST)){
+            if(TEST.equals(id)){
                 if(action.equals("snooze")){long when=System.currentTimeMillis()+duration;prefs(c).edit().putLong("testTime",when).apply();schedule(c,id,step,when);}
                 else prefs(c).edit().remove("testTime").apply();
             }else{
                 JSONObject s=state(c),t=index(s).get(id);if(t==null||!Plan.active(t))return false;
                 if(action.equals("done")){t.put("done",true).put("doneAt",System.currentTimeMillis());t.remove("snooze");log(t,"Selesai dari notifikasi");}
+                else if(action.equals("cancel")){t.put("cancel",true);t.remove("snooze");log(t,"Dibatalkan dari pengingat");}
                 else if(action.equals("snooze")){
                     long when=System.currentTimeMillis()+duration;
-                    boolean sound=Plan.audible(step)||(step.equals("board")&&Plan.cfg(s).optBoolean("boardSound"));
+                    boolean sound=Plan.audible(t,step)||(step.equals("board")&&Plan.cfg(s).optBoolean("boardSound"));
                     t.put("snooze",when).put("laterSound",sound);
                     log(t,"Ditunda hingga "+Plan.fmt(when,ZoneId.systemDefault()).replace('T',' '));
-                }else log(t,Plan.audible(step)?"Bunyi dimatikan":"Pemberitahuan dilewati");
+                }else log(t,Plan.audible(t,step)?"Bunyi dimatikan":"Pemberitahuan dilewati");
                 if(!write(c,s))return false;
-                if(action.equals("done"))clearTask(c,t);
+                if(action.equals("done")||action.equals("cancel"))clearTask(c,t);
             }
             if(!"board".equals(step)){Notices.cancel(c,id,step);RingService.dismiss(c,id,step);}
             reset(c);return true;
-        }catch(Exception e){android.util.Log.e("MaMinders","Gagal menyimpan tindakan",e);return false;}
+        }catch(Exception e){android.util.Log.e("MaMind","Gagal menyimpan tindakan",e);return false;}
     }
     static synchronized void reset(Context c){
-        try{poll(c);}catch(Exception e){android.util.Log.e("MaMinders","Penjadwalan gagal",e);prefs(c).edit().putBoolean("planError",true).apply();}
+        try{poll(c);}catch(Exception e){android.util.Log.e("MaMind","Penjadwalan gagal",e);prefs(c).edit().putBoolean("planError",true).apply();}
+        ExtraScheduler.scheduleAll(c);
     }
     static void arm(Context c,String step,long when){
         if(when==Long.MAX_VALUE)cancel(c,DISPATCH,step);
@@ -163,15 +165,16 @@ final class Planner {
             for(String step:Plan.steps(t)){
                 long at=Plan.at(t,step,z);
                 if(at>now){
-                    if(Plan.audible(step)&&!Plan.quiet(cfg,t,at,z))sound=Math.min(sound,at);else visual=Math.min(visual,at);
+                    if(Plan.audible(t,step)&&!Plan.quiet(cfg,t,at,z))sound=Math.min(sound,at);else visual=Math.min(visual,at);
                 }else if(at>since&&at>t.optLong("scheduledAt",0)){
                     if(step.equals("a0")){
                         if(now-at<15*Plan.MIN)ReminderReceiver.deliver(c,t,step,cfg);
-                        else if(now-at<86400000)ReminderReceiver.deliver(c,t,"due",cfg);
+                        else if(now-at<86400000)ReminderReceiver.deliver(c,t,"due_late",cfg);
                     }else if(step.equals("due")){
-                        if(now-at<86400000)ReminderReceiver.deliver(c,t,step,cfg);
+                        if(now-at<15*Plan.MIN)ReminderReceiver.deliver(c,t,step,cfg);
+                        else if(now-at<86400000)ReminderReceiver.deliver(c,t,"due_late",cfg);
                     }else if(due>now){
-                        if(Plan.audible(step)){
+                        if(Plan.audible(t,step)){
                             if(at>lastAlarm&&now-at<15*Plan.MIN){lastAlarm=at;ring=step;}
                         }else if(now-at<60*Plan.MIN)ReminderReceiver.deliver(c,t,step,cfg);
                     }

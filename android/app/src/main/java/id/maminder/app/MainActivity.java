@@ -4,7 +4,10 @@ import android.Manifest;
 import android.app.*;
 import android.content.*;
 import android.content.pm.PackageManager;
+import android.content.res.AssetFileDescriptor;
 import android.graphics.Color;
+import android.media.AudioAttributes;
+import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.*;
 import android.provider.Settings;
@@ -25,6 +28,7 @@ public class MainActivity extends Activity {
     private File pendingFile;
     private String documentName;
     private volatile boolean exporting;
+    private MediaPlayer previewPlayer;
     private void chooseFiles(ValueCallback<Uri[]> callback,boolean multiple){
         if(fileCallback!=null)fileCallback.onReceiveValue(null);
         fileCallback=callback;
@@ -72,6 +76,13 @@ public class MainActivity extends Activity {
     private final SharedPreferences.OnSharedPreferenceChangeListener listener=(p,k)->{
         if(Planner.STATE.equals(k))runOnUiThread(()->js("window.deviceRefresh?.()"));
     };
+    private void releasePreviewPlayer(){
+        if(previewPlayer!=null){
+            try{previewPlayer.stop();}catch(Exception ignored){}
+            try{previewPlayer.release();}catch(Exception ignored){}
+            previewPlayer=null;
+        }
+    }
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
         if(b!=null){pendingVoice=b.getString("voice");pendingVoiceStatus=b.getString("voiceStatus","");}
@@ -156,6 +167,7 @@ public class MainActivity extends Activity {
         super.onSaveInstanceState(b);b.putString("voice",pendingVoice);b.putString("voiceStatus",pendingVoiceStatus);
     }
     @Override public void onDestroy(){
+        releasePreviewPlayer();
         Planner.prefs(this).unregisterOnSharedPreferenceChangeListener(listener);
         if(fileCallback!=null){fileCallback.onReceiveValue(null);fileCallback=null;}
         try{if(stream!=null)stream.close();}catch(IOException ignored){}
@@ -345,7 +357,7 @@ public class MainActivity extends Activity {
                 if("list".equals(op))return CalendarLink.list(getContentResolver());
                 if("rows".equals(op)||"autoRows".equals(op))return CalendarLink.rows(getContentResolver(),calendarId);
                 if(("put".equals(op)||"autoPut".equals(op))&&CalendarLink.put(getContentResolver(),calendarId,new JSONObject(row)))return "ok";
-            }catch(Exception e){android.util.Log.w("MaMinders","Kalender tidak dapat diakses",e);}
+            }catch(Exception e){android.util.Log.w("MaMind","Kalender tidak dapat diakses",e);}
             return "error";
         }
 
@@ -377,6 +389,43 @@ public class MainActivity extends Activity {
                 else if("hit".equals(type))v.vibrate(VibrationEffect.createOneShot(18,VibrationEffect.DEFAULT_AMPLITUDE));
                 else v.vibrate(VibrationEffect.createOneShot(10,120));
             }catch(Exception ignored){}
+        }
+        @JavascriptInterface public void syncExtraSchedules(String json){
+            ExtraScheduler.saveFromJs(MainActivity.this,json);
+        }
+        @JavascriptInterface public String consumeRemovedAlarms(){
+            return ExtraScheduler.consumeRemovedAlarms(MainActivity.this);
+        }
+        @JavascriptInterface public void playAlarmTone(String kind,String toneId,boolean loop){
+            runOnUiThread(()->{
+                releasePreviewPlayer();
+                try{
+                    int resId=RingService.resolveRawTone(MainActivity.this,kind,toneId);
+                    AudioAttributes attr=new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
+                    MediaPlayer mp=new MediaPlayer();
+                    mp.setAudioAttributes(attr);
+                    AssetFileDescriptor afd=getResources().openRawResourceFd(resId);
+                    mp.setDataSource(afd.getFileDescriptor(),afd.getStartOffset(),afd.getLength());
+                    afd.close();
+                    mp.setLooping(loop);
+                    mp.prepare();
+                    mp.setVolume(1.0f,1.0f);
+                    mp.start();
+                    previewPlayer=mp;
+                }catch(Exception ignored){}
+            });
+        }
+        @JavascriptInterface public void duckAlarmTone(float level){
+            final float vol=Math.max(0.05f,Math.min(1.0f,level));
+            runOnUiThread(()->{
+                try{if(previewPlayer!=null&&previewPlayer.isPlaying())previewPlayer.setVolume(vol,vol);}
+                catch(Exception ignored){}
+            });
+        }
+        @JavascriptInterface public void stopAlarmTone(){
+            runOnUiThread(MainActivity.this::releasePreviewPlayer);
         }
     }
 }
