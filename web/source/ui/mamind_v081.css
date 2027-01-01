@@ -2230,3 +2230,113 @@ html.dark .mm-hist-pick-row.is-picked {
   color: var(--mm-ink);
 }
 /* === MAMIND_V081_POLISH_STATS_CSS_END === */
+
+/* === MAMIND_V081_SMARTVOICE_SFX_CSS_START === */
+/* Smart Voice v2 Quick Preview Card (4s Auto-Pause + Time Pills + Future Guard) */
+.mm-sv-progress-track {
+  width: 100%;
+  height: 3.5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--mm-theme) 16%, transparent);
+  overflow: hidden;
+  margin-bottom: 4px;
+}
+.mm-sv-progress-fill {
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--mm-theme);
+  transform-origin: left center;
+}
+.mm-sv-progress-fill.running {
+  animation: mmSvCountdown 4s linear forwards;
+}
+.mm-sv-progress-fill.paused {
+  animation-play-state: paused !important;
+  opacity: 0.45;
+}
+@keyframes mmSvCountdown {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+.mm-sv-guard-badge {
+  display: inline-block;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--mm-theme);
+  background: color-mix(in srgb, var(--mm-theme) 13%, var(--mm-surface));
+  border: 1px solid color-mix(in srgb, var(--mm-theme) 26%, transparent);
+  padding: 3px 9px;
+  border-radius: 999px;
+  width: fit-content;
+}
+.mm-sv-time-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+.mm-sv-pill {
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--mm-ink);
+  background: var(--mm-surface);
+  border: 1px solid var(--mm-border);
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.mm-sv-pill:hover {
+  border-color: var(--mm-theme);
+}
+.mm-sv-pill.active {
+  background: var(--mm-theme);
+  color: #ffffff;
+  border-color: var(--mm-theme);
+}
+.mm-sv-manual-wrap {
+  margin-top: 4px;
+}
+.mm-sv-manual-time {
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--mm-border);
+  background: var(--mm-surface);
+  color: var(--mm-ink);
+  font-family: var(--mm-font-ui);
+  font-weight: 700;
+}
+.mm-sv-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+  padding-top: 8px;
+  border-top: 1px solid var(--mm-border);
+  margin-top: 4px;
+}
+
+/* Fullscreen Ring Screen: Micro-Shake + Smooth 1.8s Mascot Delay Fade */
+.mm-swipe-track.mm-shake-hit {
+  animation: mmMicroShake 0.28s cubic-bezier(.36,.07,.19,.97) both;
+}
+@keyframes mmMicroShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-5px); }
+  45% { transform: translateX(5px); }
+  70% { transform: translateX(-3px); }
+  88% { transform: translateX(2px); }
+}
+.mm-ring-bottom {
+  transition: opacity 0.26s ease, transform 0.26s ease;
+}
+.mm-ring-bottom.is-fading {
+  opacity: 0 !important;
+  transform: translateY(14px);
+  pointer-events: none !important;
+}
+#mm-ring-screen.is-closing {
+  opacity: 0 !important;
+  transition: opacity 0.2s ease;
+}
+/* === MAMIND_V081_SMARTVOICE_SFX_CSS_END === */

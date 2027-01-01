@@ -1,4 +1,4 @@
-/* MaMind v0.8.1 — Alarm Terpisah (Sekali Pakai vs Rutin) & Layar Penuh Beranimasi */
+/* MaMind v0.8.1 — Alarm Terpisah, Hybrid SFX (Morning Dew Drag + 3 MP3 Asli), Micro-Shake, Haptik & Jeda Maskot 1,8s */
 function mmLoadAlarms() {
   return fetchLocal('mm_alarms_v1', []) || [];
 }
@@ -30,6 +30,125 @@ function mmToggleAlarm(id) {
   const a = list.find(x => x.id === id);
   if (a) { a.enabled = !a.enabled; mmSaveAlarms(list); }
 }
+
+/* Unified Haptics Helper (Web Vibrate + Android Native Bridge Ready) */
+function mmHaptic(type = 'tick') {
+  try {
+    if (window.MaMindNative && typeof window.MaMindNative.haptic === 'function') {
+      window.MaMindNative.haptic(type);
+      return;
+    }
+    if (navigator.vibrate) {
+      if (type === 'success') navigator.vibrate([30, 25, 48]);
+      else if (type === 'hit') navigator.vibrate(18);
+      else navigator.vibrate(10);
+    }
+  } catch {}
+}
+
+/* Hybrid Ring Screen SFX Engine: Morning Dew Drag + 3 Real MP3 Completion Files */
+const mmRingSfx = (() => {
+  let actx = null;
+  const MP3_MAP = {
+    agenda: './audio/sfx_agenda_done.mp3',
+    alarm: './audio/sfx_alarm_done.mp3',
+    sholat: './audio/sfx_sholat_done.mp3'
+  };
+  const DEW_NOTES = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66];
+  const SHOLAT_NOTES = [392.0, 440.0, 493.88, 587.33, 659.25, 783.99];
+  const audioPool = {};
+
+  function getCtx() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    if (!actx) actx = new AC();
+    if (actx.state === 'suspended') actx.resume().catch(() => {});
+    return actx;
+  }
+
+  function preload(kind) {
+    const src = MP3_MAP[kind];
+    if (!src || audioPool[kind]) return;
+    try {
+      const a = new Audio(src);
+      a.preload = 'auto';
+      audioPool[kind] = a;
+    } catch {}
+  }
+
+  function playDragStep(kind, stepIndex) {
+    const ctx = getCtx();
+    if (!ctx) return;
+    const scale = kind === 'sholat' ? SHOLAT_NOTES : DEW_NOTES;
+    const freq = scale[Math.max(0, Math.min(scale.length - 1, stepIndex))];
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, now);
+    osc.frequency.exponentialRampToValueAtTime(freq * 1.015, now + 0.08);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(kind === 'sholat' ? 0.065 : 0.09, now + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+    osc.connect(g);
+    g.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.16);
+  }
+
+  function playFallbackDone(kind) {
+    const ctx = getCtx();
+    if (!ctx) return;
+    const notes = kind === 'sholat'
+      ? [392.0, 493.88, 587.33]
+      : (kind === 'alarm' ? [523.25, 659.25, 783.99, 1046.5] : [587.33, 783.99, 1174.66]);
+    notes.forEach((freq, i) => {
+      const now = ctx.currentTime + i * (kind === 'sholat' ? 0.085 : 0.055);
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.11, now + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.36);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.38);
+    });
+  }
+
+  function playDone(kind) {
+    const src = MP3_MAP[kind] || MP3_MAP.agenda;
+    try {
+      const a = audioPool[kind] ? audioPool[kind].cloneNode(true) : new Audio(src);
+      a.volume = 0.92;
+      const p = a.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => playFallbackDone(kind));
+      }
+    } catch {
+      playFallbackDone(kind);
+    }
+  }
+
+  function duckActiveTone(level) {
+    const vol = Math.max(0.05, Math.min(1, level));
+    try {
+      if (typeof mmActiveAudio !== 'undefined' && mmActiveAudio) mmActiveAudio.volume = vol;
+    } catch {}
+    try {
+      if (window._mmToneAudio) window._mmToneAudio.volume = vol;
+    } catch {}
+    try {
+      document.querySelectorAll('audio').forEach(el => {
+        if (!el.paused) el.volume = vol;
+      });
+    } catch {}
+  }
+
+  return { preload, playDragStep, playDone, duckActiveTone };
+})();
 
 function alarmCard() {
   const list = mmLoadAlarms();
@@ -102,7 +221,7 @@ function mmOpenAlarmEditor(id = '', prefill = null) {
       if (target) Object.assign(target, { time: tVal, label: lbl, routine, days: days.length ? days : [0,1,2,3,4,5,6], tone, enabled: true });
       mmSaveAlarms(list);
     } else {
-      mmAddAlarm({ time: tVal, label: lbl, routine, days: days.length ? days : [0,1,2,3,4,5,6], tone, enabled: true });
+      mmAddAlarm({ time: tVal, date: prefill?.date || '', label: lbl, routine, days: days.length ? days : [0,1,2,3,4,5,6], tone, enabled: true });
     }
     closeSheet();
     render();
@@ -110,7 +229,6 @@ function mmOpenAlarmEditor(id = '', prefill = null) {
   };
 }
 
-// Celebration burst particles on swipe complete
 function mmSpawnBurst(cx, cy) {
   const palette = ['#ffffff', '#ffe082', '#ff9e44', '#7ce3b4', '#ffd1dc'];
   for (let i = 0; i < 20; i++) {
@@ -128,12 +246,12 @@ function mmSpawnBurst(cx, cy) {
   }
 }
 
-// Fullscreen Animated Ring Screen (Alarm / Agenda / Sholat) — NO arrows, NO checkmarks
+/* Fullscreen Animated Ring Screen — Hybrid SFX, Ducking, Micro-Shake, Haptics & 1.8s Mascot Delay */
 function mmOpenRingScreen(opts = {}) {
   const existing = $('mm-ring-screen');
   if (existing) existing.remove();
 
-  const kind = opts.kind || 'alarm'; // 'alarm' | 'agenda' | 'sholat'
+  const kind = opts.kind || 'alarm';
   const sholatName = opts.sholatName || 'Maghrib';
   const now = new Date();
   const clockStr = (opts.clock || (String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0'))).replace(':', '.');
@@ -141,7 +259,8 @@ function mmOpenRingScreen(opts = {}) {
   const subtitle = opts.subtitle || (kind === 'sholat' ? (opts.city || 'Bandung') + ' · Standar Kemenag RI' : 'MaMind · Manage & Remind');
   const phrase = mmPickPhrase(kind, { title, sholatName });
 
-  // Play matching audio tone
+  mmRingSfx.preload(kind);
+
   if (kind === 'sholat') {
     if (mmSholatCfg().adzanSound) mmPlayTone(mmTonePrefs().sholat, { loop: false, category: 'sholat' });
   } else if (kind === 'alarm') {
@@ -170,7 +289,7 @@ function mmOpenRingScreen(opts = {}) {
       '<div class="mm-mascot-bubble" id="mmRingBubble">' + safe(phrase) + '</div>' +
       '<div class="mm-mascot-svg pose-' + kind + '" id="mmRingMascot">' + mmFullCatSVG(kind, false) + '</div>' +
     '</div>' +
-    '<div class="mm-ring-bottom">' +
+    '<div class="mm-ring-bottom" id="mmRingBottom">' +
       '<div class="mm-swipe-track" id="mmSwipeTrack">' +
         '<div class="mm-swipe-fill" id="mmSwipeFill"></div>' +
         '<div class="mm-swipe-label" id="mmSwipeLabel">' + safe(swipeText) + '</div>' +
@@ -191,38 +310,101 @@ function mmOpenRingScreen(opts = {}) {
   const label = $('mmSwipeLabel');
   const mascot = $('mmRingMascot');
   const bubble = $('mmRingBubble');
+  const bottomWrap = $('mmRingBottom');
 
   let dragging = false, startX = 0, currentX = 0, happyShown = false;
+  let lastStep = -1, hitMax = false, closing = false, closeTimer = null;
+
+  function dismissWithMascotDelay(replyText, { happy = false, toastMsg = '' } = {}) {
+    if (closing) return;
+    closing = true;
+    mmStopTone();
+    if (replyText) bubble.textContent = replyText;
+    if (happy) mascot.innerHTML = mmFullCatSVG(kind, true);
+    if (bottomWrap) bottomWrap.classList.add('is-fading');
+
+    const closeNow = () => {
+      if (closeTimer) { clearTimeout(closeTimer); closeTimer = null; }
+      el.classList.add('is-closing');
+      setTimeout(() => {
+        el.remove();
+        if (toastMsg) notify(toastMsg);
+      }, 200);
+    };
+
+    // Silent tap-to-skip (no extra instructional text on screen)
+    setTimeout(() => {
+      el.addEventListener('pointerdown', closeNow, { once: true });
+    }, 140);
+
+    closeTimer = setTimeout(closeNow, 1800);
+  }
 
   function finishDismiss(cx, cy) {
     mmStopTone();
-    if (navigator.vibrate) try { navigator.vibrate([25, 30, 50]); } catch {}
+    mmHaptic('success');
+    mmRingSfx.playDone(kind);
     mmSpawnBurst(cx, cy);
-    if (kind === 'alarm' && opts.alarmId && !opts.routine) {
-      mmRemoveAlarm(opts.alarmId);
-      render();
-      notify('Alarm sekali pakai dimatikan & otomatis dihapus.');
-    } else if (kind === 'agenda' && opts.taskId && find(opts.taskId)) {
-      closeTask(find(opts.taskId), 'done');
+
+    let reply = 'Mantap! Satu langkah lebih produktif hari ini.';
+    let toastMsg = '';
+    if (kind === 'alarm') {
+      reply = 'Selamat beraktivitas! Semangat menjalani harimu!';
+      if (opts.alarmId && !opts.routine) {
+        mmRemoveAlarm(opts.alarmId);
+        render();
+        toastMsg = 'Alarm sekali pakai dimatikan & otomatis dihapus.';
+      } else {
+        toastMsg = 'Alarm dimatikan.';
+      }
+    } else if (kind === 'agenda') {
+      reply = 'Keren! Agenda "' + title + '" sudah beres!';
+      if (opts.taskId && find(opts.taskId)) {
+        closeTask(find(opts.taskId), 'done');
+      }
     } else {
-      notify(kind === 'sholat' ? 'Alhamdulillah, semoga sholatmu diterima!' : 'Pengingat dimatikan.');
+      reply = 'Alhamdulillah, semoga sholat ' + sholatName + ' membawa ketenangan.';
+      toastMsg = 'Alhamdulillah, semoga sholatmu diterima!';
     }
-    setTimeout(() => el.remove(), 340);
+    dismissWithMascotDelay(reply, { happy: true, toastMsg });
   }
 
   knob.addEventListener('pointerdown', e => {
+    if (closing) return;
     dragging = true;
+    hitMax = false;
+    lastStep = 0;
     startX = e.clientX - currentX;
     knob.setPointerCapture(e.pointerId);
+    mmRingSfx.duckActiveTone(0.22);
+    mmRingSfx.playDragStep(kind, 0);
   });
+
   knob.addEventListener('pointermove', e => {
-    if (!dragging) return;
+    if (!dragging || closing) return;
     const maxSlide = track.clientWidth - knob.clientWidth - 10;
     currentX = Math.max(0, Math.min(maxSlide, e.clientX - startX));
     const ratio = maxSlide > 0 ? currentX / maxSlide : 0;
     knob.style.transform = 'translateX(' + currentX + 'px) scale(' + (1 + ratio * 0.08) + ')';
     fill.style.width = (currentX + knob.clientWidth + 10) + 'px';
     label.style.opacity = String(Math.max(0, 1 - ratio * 1.35));
+
+    const step = Math.min(6, Math.floor(ratio * 7));
+    if (step > lastStep) {
+      lastStep = step;
+      mmRingSfx.playDragStep(kind, step);
+    }
+
+    if (ratio >= 0.85 && !hitMax) {
+      hitMax = true;
+      mmHaptic('hit');
+      track.classList.remove('mm-shake-hit');
+      void track.offsetWidth;
+      track.classList.add('mm-shake-hit');
+    } else if (ratio < 0.72 && hitMax) {
+      hitMax = false;
+    }
+
     if (ratio > 0.45 && !happyShown) {
       happyShown = true;
       mascot.innerHTML = mmFullCatSVG(kind, true);
@@ -231,8 +413,9 @@ function mmOpenRingScreen(opts = {}) {
       mascot.innerHTML = mmFullCatSVG(kind, false);
     }
   });
-  function releaseDrag(e) {
-    if (!dragging) return;
+
+  function releaseDrag() {
+    if (!dragging || closing) return;
     dragging = false;
     const maxSlide = track.clientWidth - knob.clientWidth - 10;
     if (maxSlide > 0 && currentX / maxSlide >= 0.78) {
@@ -242,9 +425,12 @@ function mmOpenRingScreen(opts = {}) {
       finishDismiss(rect.left + rect.width / 2, rect.top + rect.height / 2);
     } else {
       currentX = 0;
+      lastStep = -1;
+      hitMax = false;
       knob.style.transform = 'translateX(0)';
       fill.style.width = '66px';
       label.style.opacity = '1';
+      mmRingSfx.duckActiveTone(1);
       if (happyShown) { happyShown = false; mascot.innerHTML = mmFullCatSVG(kind, false); }
     }
   }
@@ -252,7 +438,7 @@ function mmOpenRingScreen(opts = {}) {
   knob.addEventListener('pointercancel', releaseDrag);
 
   $('mmRingSnooze').onclick = () => {
-    mmStopTone();
+    mmHaptic('tick');
     if (kind === 'agenda' && opts.taskId && typeof find === 'function' && find(opts.taskId)) {
       const taskObj = find(opts.taskId);
       taskObj.snooze = Date.now() + 10 * 60000;
@@ -263,20 +449,21 @@ function mmOpenRingScreen(opts = {}) {
     } else if (kind === 'alarm') {
       setTimeout(() => mmOpenRingScreen({ ...opts, clock: '' }), 10 * 60000);
     }
-    bubble.textContent = mmPickPhrase('snooze');
-    setTimeout(() => {
-      el.remove();
-      notify('Ditunda 10 menit.');
-    }, 1100);
+    dismissWithMascotDelay(mmPickPhrase('snooze'), { happy: false, toastMsg: 'Ditunda 10 menit.' });
   };
+
   if ($('mmRingCancel')) {
     $('mmRingCancel').onclick = () => {
-      mmStopTone();
+      mmHaptic('tick');
       if (opts.taskId && find(opts.taskId)) closeTask(find(opts.taskId), 'cancel');
-      el.remove();
+      dismissWithMascotDelay('Oke, agenda dibatalkan ya.', { happy: false });
     };
   }
-  $('mmRingClose').onclick = () => { mmStopTone(); el.remove(); };
+
+  $('mmRingClose').onclick = () => {
+    mmStopTone();
+    el.remove();
+  };
 }
 
 // Standalone alarm minute ticker (checks every 15s)
@@ -307,14 +494,18 @@ setInterval(() => {
   }
 }, 15000);
 
-// Listen for alarm switch toggles
+// Silent Elegant Haptics for global alarm switches & To-Do toggles
 document.addEventListener('change', e => {
   const id = e.target?.dataset?.mmAlarmToggle;
   if (id) {
+    mmHaptic('tick');
     mmToggleAlarm(id);
     render();
     notify(e.target.checked ? 'Alarm diaktifkan.' : 'Alarm dimatikan.');
   }
+});
+document.addEventListener('click', e => {
+  if (e.target?.closest?.('.todoLine .markDone')) mmHaptic('tick');
 });
 
 Object.assign(deskActions, {
