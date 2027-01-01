@@ -67,4 +67,4 @@ if audio_pub.exists():
         if fp.exists():
             shutil.copy2(fp, res_raw / sfx)
 
-print('Built MaMind v1.0 Android assets/index.html + offline fonts & audio successfully.')
+print('Built MaMind v1.0.1 Android assets/index.html + offline fonts & audio successfully.')
