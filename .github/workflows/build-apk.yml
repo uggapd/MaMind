@@ -1,0 +1,57 @@
+name: Build MaMind APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'android/**'
+      - '.github/workflows/build-apk.yml'
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Write google-services.json from GitHub Secret
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -z "$GOOGLE_SERVICES_JSON" ]; then
+            echo "::error::Secret GOOGLE_SERVICES_JSON belum diisi di GitHub Repository Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+          printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+
+      - name: Build Android WebView bundle (if web/ exists)
+        run: |
+          if [ -f "android/ui/pack.py" ] && [ -d "web/source/ui" ]; then
+            python3 android/ui/pack.py
+          else
+            echo "Menggunakan android/app/src/main/assets/index.html yang sudah tersedia."
+          fi
+
+      - name: Build MaMind Debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Upload MaMind APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MaMind-v1.0-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
