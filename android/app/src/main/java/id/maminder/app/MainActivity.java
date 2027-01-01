@@ -368,7 +368,7 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface public String accessStatus(){
             try{return new JSONObject().put("microphone",checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED).put("notifications",Notices.allowed(MainActivity.this,Notices.RING)&&Notices.allowed(MainActivity.this,Notices.VISUAL))
-                .put("board",Notices.allowed(MainActivity.this,"status")).put("error",Planner.prefs(MainActivity.this).getBoolean("planError",false)).put("exact",Planner.exact(MainActivity.this)).put("full",Notices.full(MainActivity.this)).toString();}
+                .put("board",true).put("error",Planner.prefs(MainActivity.this).getBoolean("planError",false)).put("exact",Planner.exact(MainActivity.this)).put("full",Notices.full(MainActivity.this)).toString();}
             catch(JSONException e){return "{}";}
         }
         @JavascriptInterface public void permission(String which){runOnUiThread(()->access(which));}

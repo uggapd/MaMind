@@ -82,6 +82,7 @@ public class RingService extends Service {
         String tone=i.getStringExtra("tone");if(tone==null)tone="";
         String sholatName=i.getStringExtra("sholatName");if(sholatName==null)sholatName="";
         String city=i.getStringExtra("city");if(city==null)city="";
+        String group=i.getStringExtra("group");if(group==null)group=task!=null?Notices.groupName(this,task):"";
         boolean routine=i.getBooleanExtra("routine",false);
         boolean adzanSound=i.getBooleanExtra("adzanSound",true);
 
@@ -110,7 +111,7 @@ public class RingService extends Service {
                 .putExtra("id",id).putExtra("step",step).putExtra("kind",kind)
                 .putExtra("title",title).putExtra("subtitle",subtitle).putExtra("clock",clock)
                 .putExtra("tone",tone).putExtra("sholatName",sholatName).putExtra("city",city)
-                .putExtra("routine",routine);
+                .putExtra("routine",routine).putExtra("group",group);
             startActivity(screen);
         }catch(Exception ignored){}
 

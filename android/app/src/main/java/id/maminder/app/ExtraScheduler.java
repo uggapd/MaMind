@@ -15,6 +15,8 @@ final class ExtraScheduler {
     private static final String PREF_SNOOZE = "extra_snooze";
     private static final String PREF_REMOVED = "removed_alarms";
     private static final String PREF_FIRED = "fired_extras";
+    private static final String PREF_USER = "extra_user_name";
+    private static final String PREF_THEME = "extra_theme_color";
     static final String ID_EXTRA_ALARM = "_extra_alarm";
     static final String ID_EXTRA_PRE = "_extra_pre";
 
@@ -25,6 +27,8 @@ final class ExtraScheduler {
             if (obj.has("alarms")) ed.putString(PREF_ALARMS, obj.getJSONArray("alarms").toString());
             if (obj.has("sholat")) ed.putString(PREF_SHOLAT, obj.getJSONObject("sholat").toString());
             if (obj.has("tones")) ed.putString(PREF_TONES, obj.getJSONObject("tones").toString());
+            if (obj.has("userName")) ed.putString(PREF_USER, obj.optString("userName", ""));
+            if (obj.has("themeColor")) ed.putString(PREF_THEME, obj.optString("themeColor", "#246348"));
             ed.apply();
             scheduleAll(c);
         } catch (Exception e) {
@@ -55,6 +59,9 @@ final class ExtraScheduler {
             scheduleAll(c);
         } catch (Exception ignored) {}
     }
+
+    static String userName(Context c) { return Planner.prefs(c).getString(PREF_USER, ""); }
+    static String themeColor(Context c) { String v = Planner.prefs(c).getString(PREF_THEME, "#246348"); return (v == null || v.isEmpty()) ? "#246348" : v; }
 
     static String toneFor(Context c, String kind) {
         try {

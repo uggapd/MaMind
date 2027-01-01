@@ -70,7 +70,7 @@ public class ReminderReceiver extends BroadcastReceiver {
                     .putExtra("id",id).putExtra("step",step).putExtra("due",due)
                     .putExtra("kind",kind).putExtra("title",t.optString("title","Pengingat MaMind"))
                     .putExtra("subtitle",Notices.heading(t,step,cfg))
-                    .putExtra("clock",clock).putExtra("tone",tone));
+                    .putExtra("clock",clock).putExtra("tone",tone).putExtra("group",Notices.groupName(c,t)));
                 return;
             }catch(RuntimeException e){android.util.Log.w("MaMind","Alarm dibatasi sistem",e);}
         }
