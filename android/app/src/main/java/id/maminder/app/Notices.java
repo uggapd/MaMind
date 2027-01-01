@@ -23,7 +23,6 @@ final class Notices {
         try {
             nm.deleteNotificationChannel("agenda_visual");
             nm.deleteNotificationChannel("agenda_alarm");
-            nm.deleteNotificationChannel("status");
         } catch (Exception ignored) {}
 
         Uri jingle=Uri.parse("android.resource://"+c.getPackageName()+"/"+R.raw.notif_mamind);
@@ -51,6 +50,12 @@ final class Notices {
         ringCh.setBypassDnd(true);
         ringCh.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
         nm.createNotificationChannel(ringCh);
+
+        NotificationChannel timerCh=new NotificationChannel("status","Timer belajar",NotificationManager.IMPORTANCE_LOW);
+        timerCh.setSound(null,null);
+        timerCh.enableVibration(false);
+        timerCh.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        nm.createNotificationChannel(timerCh);
     }
 
     @SuppressWarnings("deprecation")
@@ -179,17 +184,27 @@ final class Notices {
         return bmp;
     }
 
+    static Notification.Builder base(Context c,String channel) {
+        return base(c,channel,parseHexColor(ExtraScheduler.themeColor(c),0xFF246348));
+    }
+
     static Notification.Builder base(Context c,String channel,int accentColor) {
         channels(c);
         return new Notification.Builder(c,channel).setSmallIcon(R.drawable.bell).setColor(accentColor)
             .setVisibility(Planner.config(c).optBoolean("private")?Notification.VISIBILITY_PRIVATE:Notification.VISIBILITY_PUBLIC).setShowWhen(true);
     }
 
+    static CharSequence boldLabel(String s){return styledLabel(s,true,0);}
+
     static CharSequence styledLabel(String s, boolean bold, int color) {
         SpannableString sp = new SpannableString(s);
         if (bold) sp.setSpan(new StyleSpan(Typeface.BOLD), 0, s.length(), 0);
         if (color != 0) sp.setSpan(new ForegroundColorSpan(color), 0, s.length(), 0);
         return sp;
+    }
+
+    static Notification.Action action(Context c,String label,String act,String id,String step) {
+        return action(c,label,act,id,step,parseHexColor(ExtraScheduler.themeColor(c),0xFF246348));
     }
 
     static Notification.Action action(Context c,String label,String act,String id,String step,int accentColor) {
