@@ -2340,3 +2340,146 @@ html.dark .mm-hist-pick-row.is-picked {
   transition: opacity 0.2s ease;
 }
 /* === MAMIND_V081_SMARTVOICE_SFX_CSS_END === */
+
+/* === MAMIND_V081_SMARTVOICE_CLEAN_CSS_START === */
+/* Smart Voice v2.1 — Calm & Minimalist Card Layout (No Countdown Bar, Single Footer Row) */
+.mm-voice-card.mm-sv-clean {
+  width: min(100%, 408px);
+  padding: 20px;
+  gap: 12px;
+}
+.mm-sv-orb-compact {
+  padding: 4px 0;
+}
+.mm-sv-orb-compact .mm-voice-orb {
+  width: 64px;
+  height: 64px;
+}
+.mm-sv-quote-input {
+  min-height: 54px;
+  padding: 10px 13px;
+  font-size: 0.9rem;
+  line-height: 1.4;
+  resize: none;
+  transition: min-height 0.18s ease, background-color 0.18s ease, border-color 0.18s ease;
+}
+.mm-sv-quote-input.is-compact {
+  min-height: 44px;
+  background: transparent;
+  border-color: transparent;
+  border-bottom: 1px dashed var(--mm-border);
+  border-radius: 8px;
+  padding: 6px 4px;
+  color: var(--mm-muted);
+  font-style: italic;
+}
+.mm-sv-quote-input.is-compact:focus {
+  background: var(--mm-surface-alt);
+  border-color: var(--mm-theme);
+  border-style: solid;
+  border-radius: 14px;
+  padding: 10px 12px;
+  color: var(--mm-ink);
+  font-style: normal;
+}
+.mm-sv-preview-clean {
+  padding: 14px 15px;
+  gap: 6px;
+}
+.mm-sv-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.mm-sv-type-select {
+  appearance: auto;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--mm-theme) 32%, transparent);
+  background: color-mix(in srgb, var(--mm-theme) 12%, var(--mm-surface));
+  color: var(--mm-theme);
+  font-family: var(--mm-font-ui);
+  font-size: 0.76rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+.mm-sv-meta-sub {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--mm-muted);
+}
+.mm-sv-main-title {
+  font-family: var(--mm-font-display);
+  font-size: 1.06rem;
+  font-weight: 800;
+  color: var(--mm-ink);
+  line-height: 1.3;
+  margin-top: 2px;
+}
+.mm-sv-main-time {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--mm-muted);
+}
+.mm-sv-pills-1row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 6px;
+}
+.mm-sv-pills-1row .mm-sv-pill {
+  padding: 6px 4px;
+  text-align: center;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+.mm-sv-todo-list {
+  display: grid;
+  gap: 4px;
+  margin-top: 2px;
+  font-size: 0.86rem;
+}
+.mm-sv-todo-item span {
+  color: var(--mm-muted);
+  font-size: 0.8rem;
+}
+.mm-sv-footer-clean {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
+}
+.mm-sv-ghost-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 9px 13px;
+  border-radius: 13px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--mm-muted);
+  background: var(--mm-surface-alt);
+  border: 1px solid var(--mm-border);
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+.mm-sv-ghost-btn:hover {
+  color: var(--mm-ink);
+  border-color: color-mix(in srgb, var(--mm-theme) 40%, var(--mm-border));
+}
+.mm-sv-ghost-btn .ico {
+  width: 15px;
+  height: 15px;
+}
+.mm-sv-ghost-btn[hidden] {
+  display: none !important;
+}
+.mm-sv-save-btn {
+  min-width: 104px;
+}
+.mm-sv-save-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+/* === MAMIND_V081_SMARTVOICE_CLEAN_CSS_END === */

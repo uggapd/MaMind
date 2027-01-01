@@ -1,4 +1,4 @@
-/* MaMind v0.8.1 — Smart Voice v2 (Natural Parser, Smart Future Guard, 4s Auto-Pause Card & Time Pills) */
+/* MaMind v0.8.1 — Smart Voice v2.1 (Clean Calm UI, Natural Parser, Smart Future Guard & Compact Time Pills) */
 const MM_GROUP_KEYWORDS = {
   akademik: [
     'kerpok', 'kerkom', 'tubes', 'praktikum', 'kuis', 'ujian', 'uts', 'uas', 'nugas', 'kuliah',
@@ -106,7 +106,6 @@ function mmParseClockToken(hRaw, mRaw, setengah, period, lastHour24) {
   return { h: Math.max(0, Math.min(23, h)), m: Math.max(0, Math.min(59, m)) };
 }
 
-/* Smart Voice v2: Relative Date/Time & Natural Indonesian Clock Extractor */
 function mmExtractRelativeAndNatural(text) {
   const now = new Date(typeof wallClock === 'function' ? wallClock() : Date.now());
   let work = text;
@@ -114,7 +113,6 @@ function mmExtractRelativeAndNatural(text) {
   let relTime = null;
   let guardNote = '';
 
-  // 1. Relative short countdowns: "15 menit lagi", "2 jam lagi", "30 menit lagi"
   const mMin = /\b(\d{1,3})\s*menit\s+lagi\b/i.exec(work);
   if (mMin) {
     const dt = new Date(now.getTime() + Number(mMin[1]) * 60000);
@@ -131,7 +129,6 @@ function mmExtractRelativeAndNatural(text) {
     }
   }
 
-  // 2. Relative days / weeks / months: "30 hari lagi", "2 minggu lagi", "1 bulan lagi"
   const mDay = /\b(\d{1,3})\s*hari\s+lagi\b/i.exec(work);
   if (mDay) {
     const dt = new Date(now);
@@ -156,7 +153,6 @@ function mmExtractRelativeAndNatural(text) {
     }
   }
 
-  // 3. Natural Indonesian clock: "jam setengah 8", "jam 7 kurang seperempat", "jam 7 lewat 15"
   if (!relTime) {
     const mSet = /\b(?:jam|pukul)?\s*setengah\s+(\d{1,2})\s*(pagi|siang|sore|malam|subuh)?\b/i.exec(work);
     if (mSet) {
@@ -177,7 +173,6 @@ function mmExtractRelativeAndNatural(text) {
     }
   }
 
-  // 4. Explicit Indonesian date with year (to catch speech-to-text year typos like 2007 -> 2027)
   const monthMap = {
     januari: 1, jan: 1, februari: 2, feb: 2, maret: 3, mar: 3, april: 4, apr: 4,
     mei: 5, juni: 6, jun: 6, juli: 7, jul: 7, agustus: 8, agu: 8, agt: 8,
@@ -192,7 +187,6 @@ function mmExtractRelativeAndNatural(text) {
     let yNum = mExp[3] ? Number(mExp[3]) : curY;
     if (mExp[3] && yNum < curY) {
       const origY = yNum;
-      // Correct decade speech-to-text typos like 2007 -> 2027 or 2017 -> 2027
       const candidate = Math.floor(curY / 10) * 10 + (yNum % 10);
       yNum = candidate >= curY ? candidate : curY + 1;
       guardNote = 'Tahun dikoreksi otomatis (' + origY + ' → ' + yNum + ')';
@@ -210,7 +204,6 @@ function mmExtractRelativeAndNatural(text) {
   return { work: work.replace(/\s+/g, ' ').trim(), relDate, relTime, guardNote };
 }
 
-/* Smart Future Guard for any ISO date string returned by base parser */
 function mmApplyFutureGuard(isoDate, existingNote = '') {
   if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return { date: isoDate, guardNote: existingNote };
   const now = new Date(typeof wallClock === 'function' ? wallClock() : Date.now());
@@ -231,6 +224,24 @@ function mmApplyFutureGuard(isoDate, existingNote = '') {
     note = note || ('Tanggal sudah lewat, digeser ke ' + dt.getFullYear());
   }
   return { date: mmFormatIsoDate(dt), guardNote: note };
+}
+
+function mmCleanSpokenTitle(rawTitle, intent, original) {
+  let title = String(rawTitle || '').trim();
+  // Strip natural conversational Indonesian prefixes (e.g. "aku ada", "saya mau", "tolong ingetin aku")
+  const leadRe = /^(?:(?:tolong|coba)\s+)?(?:(?:ingetin|ingatkan|bangunin|bangunkan|catat(?:kan)?|jadwalkan|pasang(?:kan)?\s+alarm|setel\s+alarm|buat(?:kan)?\s+(?:agenda|alarm|jadwal)|tambah(?:kan)?\s+(?:agenda|alarm|jadwal))\s*(?:aku|saya|gw|gue|dong)?\s*(?:buat|untuk|kalau|kalo)?\s*|(?:(?:aku|saya|gw|gue|kita)\s+(?:ada|mau|bakal|akan|punya|harus|perlu)\s+)|(?:ada\s+))+/i;
+  let prev = '';
+  while (title !== prev) {
+    prev = title;
+    title = title.replace(leadRe, '').trim();
+  }
+  title = title
+    .replace(/\b(?:tiap hari|setiap hari|rutin|wajib|urgent|nanti\s+(?:pagi|siang|sore|malam)|malam\s+ini|hari\s+ini|besok|lusa)\b/gi, ' ')
+    .replace(/^[\s,.:;-]+|[\s,.:;-]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!title) title = intent === 'alarm' ? (/\bbangun/i.test(original) ? 'Bangun tidur' : 'Alarm MaMind') : 'Agenda Baru';
+  return title.charAt(0).toLocaleUpperCase('id') + title.slice(1);
 }
 
 function mmParseBatchTodos(raw) {
@@ -357,15 +368,7 @@ function mmAnalyzeSmartVoice(raw, forcedMode = 'auto') {
     time = '23:59';
   }
 
-  let title = (parsed.title || workText || original)
-    .replace(/^(?:tolong\s+)?(?:ingetin|ingatkan|bangunin|bangunkan|catat(?:kan)?|jadwalkan|pasang(?:kan)?\s+alarm|setel\s+alarm|buat(?:kan)?\s+(?:agenda|alarm)|aku\s+mau)\s*(?:aku|saya|dong)?\s*(?:buat|untuk)?\s*/i, '')
-    .replace(/\b(?:tiap hari|setiap hari|rutin|wajib|urgent|nanti\s+(?:pagi|siang|sore|malam)|malam\s+ini|hari\s+ini|besok|lusa)\b/gi, ' ')
-    .replace(/^[\s,.:;-]+|[\s,.:;-]+$/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (!title) title = intent === 'alarm' ? (/\bbangun/i.test(original) ? 'Bangun tidur' : 'Alarm MaMind') : 'Agenda Baru';
-  title = title.charAt(0).toLocaleUpperCase('id') + title.slice(1);
-
+  const title = mmCleanSpokenTitle(parsed.title || workText || original, intent, original);
   const groupId = intent === 'agenda' ? (parsed.group || mmGuessGroupId(original)) : '';
 
   if (forcedMode === 'auto' && intent === 'agenda' && !time && !isDeadline && !nat.relDate && !parsed.date) {
@@ -479,27 +482,28 @@ function mmOpenSmartVoice({ mode = 'auto', autoStart = true, isPopup = false } =
   let lastParsed = null;
   let recog = null;
   let listening = false;
-  let autoTimer = null;
-  let autoPaused = false;
 
-  const modeLabels = { auto: 'Smart Voice Otomatis', alarm: 'Voice Alarm', agenda: 'Voice Agenda', todo: 'Batch Voice To-Do' };
+  const modeLabels = { auto: 'Smart Voice', alarm: 'Voice Alarm', agenda: 'Voice Agenda', todo: 'Voice To-Do' };
   const overlay = document.createElement('div');
   overlay.id = 'mm-voice-overlay';
   overlay.innerHTML =
-    '<div class="mm-voice-card">' +
+    '<div class="mm-voice-card mm-sv-clean">' +
       '<div class="between">' +
-        '<div><h3 id="mmVoiceTitle">' + safe(modeLabels[currentMode] || 'Smart Voice') + '</h3>' +
-        '<p class="hint" id="mmVoiceHint" style="margin:2px 0 0">Ucapkan jadwal, alarm, atau daftar to-do berurutan…</p></div>' +
+        '<div>' +
+          '<h3 id="mmVoiceTitle">' + safe(modeLabels[currentMode] || 'Smart Voice') + '</h3>' +
+          '<p class="hint" id="mmVoiceHint" style="margin:2px 0 0">Ketuk mikrofon lalu bicara, atau ketik langsung.</p>' +
+        '</div>' +
         '<button type="button" class="close" id="mmVoiceClose" aria-label="Tutup">' + ic('X') + '</button>' +
       '</div>' +
-      '<div class="mm-voice-orb-wrap">' +
+      '<div class="mm-voice-orb-wrap mm-sv-orb-compact">' +
         '<button type="button" class="mm-voice-orb" id="mmVoiceOrb" aria-label="Mulai bicara">' + ic('Mic') + '</button>' +
       '</div>' +
-      '<textarea class="mm-voice-input" id="mmVoiceText" placeholder="Contoh: Bangunin aku jam setengah 6 besok / 2 minggu lagi kumpul proyek / Jam 7 kurang seperempat kuliah"></textarea>' +
-      '<div class="mm-voice-preview" id="mmVoicePreview" hidden></div>' +
-      '<div class="row mm-sv-footer-row" id="mmVoiceFooterRow" style="justify-content:flex-end">' +
-        '<button type="button" class="secondary" id="mmVoiceAnalyze">Pratinjau</button>' +
-        '<button type="button" class="primary" id="mmVoiceSave">Simpan</button>' +
+      '<textarea class="mm-voice-input mm-sv-quote-input" id="mmVoiceText" rows="2" placeholder="Mis. 3 minggu lagi ujian fisika / Bangunin jam setengah 6 besok"></textarea>' +
+      '<div class="mm-voice-preview mm-sv-preview-clean" id="mmVoicePreview" hidden></div>' +
+      '<div class="mm-sv-footer-clean" id="mmVoiceFooterRow">' +
+        '<button type="button" class="mm-sv-ghost-btn" id="mmVoiceRetry" hidden>' + ic('Mic') + ' Ulangi</button>' +
+        '<button type="button" class="mm-sv-ghost-btn" id="mmVoiceEdit" hidden>Edit</button>' +
+        '<button type="button" class="primary mm-sv-save-btn" id="mmVoiceSave" disabled>Simpan</button>' +
       '</div>' +
     '</div>';
   document.body.appendChild(overlay);
@@ -508,34 +512,11 @@ function mmOpenSmartVoice({ mode = 'auto', autoStart = true, isPopup = false } =
   const txtEl = $('mmVoiceText');
   const previewEl = $('mmVoicePreview');
   const hintEl = $('mmVoiceHint');
-
-  function stopAutoSave(markPaused = true) {
-    if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; }
-    if (markPaused) {
-      autoPaused = true;
-      const bar = previewEl.querySelector('.mm-sv-progress-fill');
-      if (bar) bar.classList.add('paused');
-    }
-  }
-
-  function startAutoSave4s() {
-    stopAutoSave(false);
-    autoPaused = false;
-    const bar = previewEl.querySelector('.mm-sv-progress-fill');
-    if (bar) {
-      bar.classList.remove('paused', 'running');
-      void bar.offsetWidth;
-      bar.classList.add('running');
-    }
-    autoTimer = setTimeout(() => {
-      if (autoPaused || !lastParsed) return;
-      if (lastParsed.intent === 'alarm' && !lastParsed.time) return;
-      commitNow();
-    }, 4000);
-  }
+  const retryBtn = $('mmVoiceRetry');
+  const editBtn = $('mmVoiceEdit');
+  const saveBtn = $('mmVoiceSave');
 
   function openManualEditor(res) {
-    stopAutoSave(true);
     overlay.remove();
     if (res.intent === 'alarm') {
       mmOpenAlarmEditor('', { time: res.time || '06:00', date: res.date || '', label: res.title, routine: res.routine, days: res.days });
@@ -550,14 +531,13 @@ function mmOpenSmartVoice({ mode = 'auto', autoStart = true, isPopup = false } =
       draft.place = res.place || '';
       draft.notes = res.notes || '';
       draft.priority = res.priority || 'normal';
-      formMsg = res.time ? 'Sesuaikan detail agenda lalu simpan.' : 'Jam belum dipilih — pilih jam atau biarkan Sepanjang hari.';
+      formMsg = res.time ? 'Sesuaikan detail agenda lalu simpan.' : 'Pilih jam atau biarkan Sepanjang hari.';
       form();
     }
   }
 
   function commitNow() {
-    stopAutoSave(true);
-    if (!txtEl.value.trim()) return notify('Isi atau ucapkan perintah terlebih dahulu.');
+    if (!txtEl.value.trim()) return notify('Ucapkan atau ketik perintah terlebih dahulu.');
     const res = lastParsed || mmAnalyzeSmartVoice(txtEl.value.trim(), currentMode);
     if (res.intent === 'alarm' && !res.time) {
       openManualEditor(res);
@@ -567,96 +547,100 @@ function mmOpenSmartVoice({ mode = 'auto', autoStart = true, isPopup = false } =
     mmCommitVoiceResult(res, { isPopup });
   }
 
-  function renderPreview(startCountdown = false, keepParsed = null) {
+  function renderPreview(keepParsed = null) {
     try {
       const raw = txtEl.value.trim();
-      if (!raw) { stopAutoSave(true); previewEl.hidden = true; lastParsed = null; return; }
+      if (!raw) {
+        previewEl.hidden = true;
+        txtEl.classList.remove('is-compact');
+        retryBtn.hidden = true;
+        editBtn.hidden = true;
+        saveBtn.disabled = true;
+        lastParsed = null;
+        return;
+      }
+
       const res = keepParsed || mmAnalyzeSmartVoice(raw, currentMode);
       lastParsed = res;
 
       previewEl.hidden = false;
-      const canAutoSave = startCountdown && (res.intent !== 'alarm' || !!res.time);
-      const barHtml = canAutoSave
-        ? '<div class="mm-sv-progress-track"><div class="mm-sv-progress-fill"></div></div>'
-        : '';
+      txtEl.classList.add('is-compact');
+      retryBtn.hidden = false;
+      editBtn.hidden = res.intent === 'todo';
+      saveBtn.disabled = false;
+
+      const typeSelectHtml =
+        '<select class="mm-sv-type-select" id="mmSvTypeSelect" aria-label="Jenis jadwal">' +
+          '<option value="agenda"' + (res.intent === 'agenda' ? ' selected' : '') + '>Agenda</option>' +
+          '<option value="alarm"' + (res.intent === 'alarm' ? ' selected' : '') + '>Alarm</option>' +
+          '<option value="todo"' + (res.intent === 'todo' ? ' selected' : '') + '>To-Do</option>' +
+        '</select>';
+
       const guardHtml = res.guardNote
         ? '<div class="mm-sv-guard-badge">' + safe(res.guardNote) + '</div>'
         : '';
 
-      let bodyHtml = '';
       if (res.intent === 'todo') {
-        bodyHtml =
-          '<strong>Terdeteksi: Batch To-Do (' + res.items.length + ' item)</strong>' +
-          res.items.map((it, i) => '<div>' + (i + 1) + '. <b>' + safe(it.name) + '</b>' + (it.start ? ' · ' + it.start.replace(':', '.') + (it.end ? '–' + it.end.replace(':', '.') : '') + ' WIB' : '') + '</div>').join('') +
-          '<div class="mm-voice-switchers">' +
-            '<button type="button" class="mm-pill-btn" data-sw="agenda">Ubah jadi Agenda</button>' +
-            '<button type="button" class="mm-pill-btn" data-sw="alarm">Ubah jadi Alarm</button>' +
+        previewEl.innerHTML =
+          '<div class="mm-sv-meta-row">' + typeSelectHtml + '<span class="mm-sv-meta-sub">' + res.items.length + ' item</span></div>' +
+          '<div class="mm-sv-todo-list">' +
+            res.items.map((it, i) =>
+              '<div class="mm-sv-todo-item">' + (i + 1) + '. <b>' + safe(it.name) + '</b>' +
+              (it.start ? ' <span>· ' + it.start.replace(':', '.') + (it.end ? '–' + it.end.replace(':', '.') : '') + '</span>' : '') +
+              '</div>'
+            ).join('') +
           '</div>';
       } else if (res.intent === 'alarm') {
-        bodyHtml =
-          '<strong>Terdeteksi: ' + (res.routine ? 'Alarm Rutin' : 'Alarm Sekali Pakai') + '</strong>' +
+        const subMeta = res.routine ? 'Rutin' : 'Sekali pakai';
+        const timeStr = res.time ? res.time.replace(':', '.') : 'Jam belum disebut';
+        const dateStr = !res.routine && res.date ? ' · ' + sdate(res.date) : '';
+        previewEl.innerHTML =
+          '<div class="mm-sv-meta-row">' + typeSelectHtml + '<span class="mm-sv-meta-sub">· ' + safe(subMeta) + '</span></div>' +
           guardHtml +
-          '<div>Label: <b>' + safe(res.title) + '</b> · Jam: <b>' + (res.time ? res.time.replace(':', '.') : 'Belum disebut') + '</b>' + (!res.routine && res.date ? ' · Tanggal: <b>' + safe(sdate(res.date)) + '</b>' : '') + '</div>' +
-          '<div class="mm-voice-switchers">' +
-            '<button type="button" class="mm-pill-btn" data-sw="agenda">Ubah jadi Agenda</button>' +
-            '<button type="button" class="mm-pill-btn" data-sw="todo">Ubah jadi To-Do</button>' +
-          '</div>';
+          '<div class="mm-sv-main-title">' + safe(res.title) + '</div>' +
+          '<div class="mm-sv-main-time">' + safe(timeStr + dateStr) + '</div>';
       } else {
         const gname = groupBy(res.groupId)?.name || 'Umum';
+        const prioTag = res.priority === 'high' ? ' · Penting' : '';
         const timeText = res.time ? res.time.replace(':', '.') : 'Sepanjang hari';
+        const locText = res.place ? ' · ' + res.place : '';
         const needsTimePills = !res.time || !!res._showTimePills;
         const pillsHtml = needsTimePills
-          ? '<div class="mm-sv-time-pills">' +
-              '<button type="button" class="mm-sv-pill' + (res.time === '07:00' && !res.allDay ? ' active' : '') + '" data-pick-time="07:00">Pagi (07.00)</button>' +
-              '<button type="button" class="mm-sv-pill' + (res.time === '13:00' ? ' active' : '') + '" data-pick-time="13:00">Siang (13.00)</button>' +
-              '<button type="button" class="mm-sv-pill' + (res.time === '19:00' ? ' active' : '') + '" data-pick-time="19:00">Malam (19.00)</button>' +
-              '<button type="button" class="mm-sv-pill" data-pick-manual="1">Pilih jam sendiri</button>' +
+          ? '<div class="mm-sv-time-pills mm-sv-pills-1row">' +
+              '<button type="button" class="mm-sv-pill' + (res.time === '07:00' && !res.allDay ? ' active' : '') + '" data-pick-time="07:00" title="07.00">Pagi</button>' +
+              '<button type="button" class="mm-sv-pill' + (res.time === '13:00' ? ' active' : '') + '" data-pick-time="13:00" title="13.00">Siang</button>' +
+              '<button type="button" class="mm-sv-pill' + (res.time === '19:00' ? ' active' : '') + '" data-pick-time="19:00" title="19.00">Malam</button>' +
+              '<button type="button" class="mm-sv-pill" data-pick-manual="1">Atur jam</button>' +
             '</div>' +
             '<div class="mm-sv-manual-wrap" id="mmSvManualWrap" hidden>' +
               '<input type="time" class="mm-sv-manual-time" id="mmSvManualTime" value="' + safe(res.time || '09:00') + '">' +
             '</div>'
           : '';
-        bodyHtml =
-          '<strong>Terdeteksi: Agenda (' + safe(gname) + (res.priority === 'high' ? ' · Penting' : '') + ')</strong>' +
+
+        previewEl.innerHTML =
+          '<div class="mm-sv-meta-row">' + typeSelectHtml + '<span class="mm-sv-meta-sub">· ' + safe(gname + prioTag) + '</span></div>' +
           guardHtml +
-          '<div>Judul: <b>' + safe(res.title) + '</b></div>' +
-          '<div>Waktu: <b>' + safe(sdate(res.date)) + ' · ' + safe(timeText) + '</b>' + (res.place ? ' · Lokasi: ' + safe(res.place) : '') + '</div>' +
-          pillsHtml +
-          '<div class="mm-voice-switchers">' +
-            '<button type="button" class="mm-pill-btn" data-sw="alarm">Ubah jadi Alarm</button>' +
-            '<button type="button" class="mm-pill-btn" data-sw="todo">Ubah jadi To-Do</button>' +
-          '</div>';
+          '<div class="mm-sv-main-title">' + safe(res.title) + '</div>' +
+          '<div class="mm-sv-main-time">' + safe(sdate(res.date) + ' · ' + timeText + locText) + '</div>' +
+          pillsHtml;
       }
 
-      const actionsHtml =
-        '<div class="mm-sv-actions">' +
-          '<button type="button" class="mm-pill-btn" id="mmSvRetry" title="Rekam ulang">' + ic('Mic') + ' Ulangi</button>' +
-          (res.intent !== 'todo' ? '<button type="button" class="mm-pill-btn" id="mmSvEdit">Edit</button>' : '') +
-          '<button type="button" class="mm-pill-btn active" id="mmSvConfirm">Simpan</button>' +
-        '</div>';
-
-      previewEl.innerHTML = barHtml + bodyHtml + actionsHtml;
-
-      // Auto-pause countdown the moment user touches or interacts with preview card
-      previewEl.onpointerdown = () => stopAutoSave(true);
-
-      previewEl.querySelectorAll('[data-sw]').forEach(b => {
-        b.onclick = () => {
-          stopAutoSave(true);
-          currentMode = b.dataset.sw;
-          $('mmVoiceTitle').textContent = modeLabels[currentMode];
-          renderPreview(false);
+      const typeSel = $('mmSvTypeSelect');
+      if (typeSel) {
+        typeSel.onchange = () => {
+          currentMode = typeSel.value;
+          $('mmVoiceTitle').textContent = modeLabels[currentMode] || 'Smart Voice';
+          renderPreview();
         };
-      });
+      }
 
       previewEl.querySelectorAll('[data-pick-time]').forEach(b => {
         b.onclick = () => {
-          stopAutoSave(true);
           if (navigator.vibrate) try { navigator.vibrate(10); } catch {}
           res.time = b.dataset.pickTime;
           res.allDay = false;
           res._showTimePills = true;
-          renderPreview(false, res);
+          renderPreview(res);
         };
       });
 
@@ -665,29 +649,18 @@ function mmOpenSmartVoice({ mode = 'auto', autoStart = true, isPopup = false } =
       const manualInp = $('mmSvManualTime');
       if (manualBtn && manualWrap && manualInp) {
         manualBtn.onclick = () => {
-          stopAutoSave(true);
           manualWrap.hidden = false;
           manualInp.focus();
         };
         manualInp.onchange = () => {
-          stopAutoSave(true);
           if (manualInp.value) {
             res.time = manualInp.value;
             res.allDay = false;
             res._showTimePills = true;
-            renderPreview(false, res);
+            renderPreview(res);
           }
         };
       }
-
-      const retryBtn = $('mmSvRetry');
-      if (retryBtn) retryBtn.onclick = () => { stopAutoSave(true); txtEl.value = ''; previewEl.hidden = true; lastParsed = null; startSpeech(); };
-      const editBtn = $('mmSvEdit');
-      if (editBtn) editBtn.onclick = () => openManualEditor(res);
-      const confirmBtn = $('mmSvConfirm');
-      if (confirmBtn) confirmBtn.onclick = () => commitNow();
-
-      if (canAutoSave) startAutoSave4s();
     } catch (err) { /* renderPreview_err_guard */
       console.error('Smart Voice error:', err);
       hintEl.textContent = 'Terjadi kendala membaca kalimat: ' + (err?.message || err);
@@ -695,10 +668,9 @@ function mmOpenSmartVoice({ mode = 'auto', autoStart = true, isPopup = false } =
   }
 
   function startSpeech() {
-    stopAutoSave(true);
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) {
-      hintEl.textContent = 'Browser belum mendukung Speech API. Ketik perintah langsung di kotak bawah.';
+      hintEl.textContent = 'Browser belum mendukung Speech API. Ketik perintah langsung di bawah.';
       return;
     }
     try {
@@ -716,8 +688,8 @@ function mmOpenSmartVoice({ mode = 'auto', autoStart = true, isPopup = false } =
         if (ev.results[ev.results.length - 1].isFinal) {
           listening = false;
           orb.classList.remove('listening');
-          hintEl.textContent = 'Ucapan diterima — otomatis tersimpan dalam 4 detik (ketuk kartu untuk jeda).';
-          renderPreview(true);
+          hintEl.textContent = 'Periksa hasil di bawah lalu klik Simpan.';
+          renderPreview();
         }
       };
       recog.onerror = () => {
@@ -733,15 +705,20 @@ function mmOpenSmartVoice({ mode = 'auto', autoStart = true, isPopup = false } =
   }
 
   orb.onclick = () => {
-    stopAutoSave(true);
     if (listening && recog) { try { recog.stop(); } catch {} return; }
     startSpeech();
   };
-  txtEl.oninput = () => { stopAutoSave(true); renderPreview(false); };
-  $('mmVoiceAnalyze').onclick = () => { stopAutoSave(true); renderPreview(false); };
-  $('mmVoiceSave').onclick = () => commitNow();
+  txtEl.oninput = () => renderPreview();
+  retryBtn.onclick = () => {
+    txtEl.value = '';
+    renderPreview();
+    startSpeech();
+  };
+  editBtn.onclick = () => {
+    if (lastParsed) openManualEditor(lastParsed);
+  };
+  saveBtn.onclick = () => commitNow();
   $('mmVoiceClose').onclick = () => {
-    stopAutoSave(true);
     if (recog) try { recog.stop(); } catch {}
     overlay.remove();
     if (isPopup) try { window.close(); } catch {}
