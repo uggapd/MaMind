@@ -1,0 +1,161 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+    <uses-permission android:name="android.permission.VIBRATE"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <uses-permission android:name="android.permission.READ_CALENDAR"/>
+    <uses-permission android:name="android.permission.WRITE_CALENDAR"/>
+    <application android:label="MaMind" android:icon="@drawable/giok" android:allowBackup="false"
+        android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize"
+            android:launchMode="singleTop" android:configChanges="orientation|screenSize|keyboardHidden">
+        </activity>
+        <activity-alias android:name="id.maminder.app.IconGiok" android:targetActivity="id.maminder.app.MainActivity"
+            android:enabled="true" android:exported="true" android:icon="@drawable/giok" android:label="MaMind">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="id.maminder.app.IconSamudra" android:targetActivity="id.maminder.app.MainActivity"
+            android:enabled="false" android:exported="true" android:icon="@drawable/samudra" android:label="MaMind">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="id.maminder.app.IconNila" android:targetActivity="id.maminder.app.MainActivity"
+            android:enabled="false" android:exported="true" android:icon="@drawable/nila" android:label="MaMind">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="id.maminder.app.IconAnggrek" android:targetActivity="id.maminder.app.MainActivity"
+            android:enabled="false" android:exported="true" android:icon="@drawable/anggrek" android:label="MaMind">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="id.maminder.app.IconTerakota" android:targetActivity="id.maminder.app.MainActivity"
+            android:enabled="false" android:exported="true" android:icon="@drawable/terakota" android:label="MaMind">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="id.maminder.app.IconKopi" android:targetActivity="id.maminder.app.MainActivity"
+            android:enabled="false" android:exported="true" android:icon="@drawable/kopi" android:label="MaMind">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="id.maminder.app.IconMerah" android:targetActivity="id.maminder.app.MainActivity"
+            android:enabled="false" android:exported="true" android:icon="@drawable/merah" android:label="MaMind">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="id.maminder.app.IconJingga" android:targetActivity="id.maminder.app.MainActivity"
+            android:enabled="false" android:exported="true" android:icon="@drawable/jingga" android:label="MaMind">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="id.maminder.app.IconEmas" android:targetActivity="id.maminder.app.MainActivity"
+            android:enabled="false" android:exported="true" android:icon="@drawable/emas" android:label="MaMind">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="id.maminder.app.IconLumut" android:targetActivity="id.maminder.app.MainActivity"
+            android:enabled="false" android:exported="true" android:icon="@drawable/lumut" android:label="MaMind">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="id.maminder.app.IconToska" android:targetActivity="id.maminder.app.MainActivity"
+            android:enabled="false" android:exported="true" android:icon="@drawable/toska" android:label="MaMind">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="id.maminder.app.IconBiru" android:targetActivity="id.maminder.app.MainActivity"
+            android:enabled="false" android:exported="true" android:icon="@drawable/biru" android:label="MaMind">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="id.maminder.app.IconUngu" android:targetActivity="id.maminder.app.MainActivity"
+            android:enabled="false" android:exported="true" android:icon="@drawable/ungu" android:label="MaMind">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="id.maminder.app.IconMawar" android:targetActivity="id.maminder.app.MainActivity"
+            android:enabled="false" android:exported="true" android:icon="@drawable/mawar" android:label="MaMind">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="id.maminder.app.IconAbu" android:targetActivity="id.maminder.app.MainActivity"
+            android:enabled="false" android:exported="true" android:icon="@drawable/abu" android:label="MaMind">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="id.maminder.app.IconHitam" android:targetActivity="id.maminder.app.MainActivity"
+            android:enabled="false" android:exported="true" android:icon="@drawable/hitam" android:label="MaMind">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity android:name=".ConnectActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden"/>
+        <receiver android:name=".StudyTimer" android:exported="false"/>
+        <activity android:name=".RingActivity" android:exported="false" android:excludeFromRecents="true"
+            android:launchMode="singleTop" android:taskAffinity="id.maminder.app.preview.alpha2.ringing"/>
+        <service android:name=".RingService" android:exported="false" android:foregroundServiceType="mediaPlayback"/>
+        <receiver android:name=".AgendaWidget" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/agenda_widget"/>
+        </receiver>
+        <receiver android:name=".ReminderReceiver" android:exported="false"/>
+        <receiver android:name=".ResetReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.TIME_SET"/>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"/>
+            </intent-filter>
+        </receiver>
+        <service android:name=".VoiceTileService" android:exported="true"
+            android:label="MaMind Suara" android:icon="@drawable/ic_mic_mamind"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
+        </service>
+        <receiver android:name=".VoiceWidget" android:exported="false" android:label="MaMind Suara 1x1">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/voice_widget"/>
+        </receiver>
+    </application>
+</manifest>
