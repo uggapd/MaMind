@@ -25,7 +25,7 @@ function parseLine(raw){
  return r;
 }
 function applyLine(){
- capture();let r=parseLine(draft.title);if(!draft.title.trim())return notify('Masukkan satu kalimat terlebih dahulu.');
+ capture();let r=parseLine(draft.title);if(!draft.title.trim())return notify('Isi nama agenda.');
  draft.alt=r.alt;draft.title=r.title||draft.title;
  if(r.group){draft.group=r.group;draft.type=''}if(r.type)draft.type=r.type;repairDraft();
  if(!draft.locked)useProfile(chooseProfile(draft));
@@ -33,14 +33,19 @@ function applyLine(){
  if(r.begin)draft.begin=r.begin;
  if(r.alarm){draft.rules.a=[r.alarm];draft.locked=true}
  draft.read=true;
- formMsg=!r.time?'Jam belum dikenali. Pilih waktu atau simpan tanpa jadwal.':r.alt?'Pilih pagi atau malam untuk memastikan jamnya.':'Periksa judul dan jam sebelum menyimpan.';
+ formMsg=!r.time?'Jam belum dikenali.':r.alt?'Pilih pagi atau malam.':'';
  form();
 }
-window.gotVoice=(words,msg)=>{if(!words)return notify(msg||'Belum ada ucapan.');if(!$('form'))edit();if(!$('name'))return;$('name').value=words;applyLine()};
+window.gotVoice=(words,msg)=>{
+ if($('mm-voice-overlay')&&typeof window._mmVoiceReceive==='function'){window._mmVoiceReceive(words,msg);return;}
+ if(!words)return notify(msg||'Belum ada ucapan.');
+ if(!$('form'))edit();
+ if(!$('name'))return;
+ $('name').value=words;applyLine();
+};
 window.gotFile=(uri,name)=>{if($('form')){capture();(draft.files??=[]).push({uri,name});form(true)}};
 window.gotSound=uri=>{if($('sound')){$('sound').innerHTML=choices({'':'Bawaan HP',bell:'Bel MaMind',[uri]:'Nada pilihan HP'},uri)}};
 function useProfile(p){draft.rules=rules(p);draft.profile=p.id;draft.savedAlarms=null}
-// Render only the current step. The draft is committed only from the main sheet.
 const editorPages={
  main:['Tambah agenda'],when:['Tanggal & jam','main'],group:['Kelompok & jenis','main'],
  alarm:['Pengingat','main'],more:['Opsi lainnya','main'],notes:['Catatan','more'],materials:['Berkas & tautan','more'],pick:['Pilih dari Library','materials'],
@@ -66,19 +71,19 @@ function goPage(key,done=false){
  const d=draft;
  if(!d||!Object.hasOwn(editorPages,key))return;
  const bad=d.page==='when'&&!done?null:sheet.querySelector('input:invalid');
- if(bad){if(bad.closest('details'))bad.closest('details').open=true;bad.focus();return notify(bad.type==='url'?'Masukkan tautan lengkap dengan https://.':'Periksa kembali isian yang ditandai.')}
+ if(bad){if(bad.closest('details'))bad.closest('details').open=true;bad.focus();return notify(bad.type==='url'?'Awali tautan dengan https://.':'Periksa isian yang ditandai.')}
  capture();
  if(d.page==='materials'&&d.newLink?.trim()&&!addUrl(d))return;
  if(d.page==='when'){
   if(!done){d.date=d.previousTime.date;d.time=d.previousTime.time}
   else{
-  if(!d.date||!d.time||instant(d.date+'T'+d.time)<=NOW)return notify('Pilih tanggal dan jam yang akan datang.');
+  if(!d.date||!d.time||instant(d.date+'T'+d.time)<=NOW)return notify('Pilih waktu yang akan datang.');
   d.inbox=false;d.alt=null;d.read=true;formMsg='';
   }
  }
  if(key==='when')d.previousTime={date:d.date,time:d.time};
- if(d.page==='place'&&d.url&&!/^https?:\/\//i.test(d.url))return notify('Awali tautan dengan https:// atau http://.');
- if(d.page==='repeat'&&d.scope!=='one'&&d.freq==='days'&&!d.days)return notify('Pilih setidaknya satu hari.');
+ if(d.page==='place'&&d.url&&!/^https?:\/\//i.test(d.url))return notify('Awali tautan dengan https://.');
+ if(d.page==='repeat'&&d.scope!=='one'&&d.freq==='days'&&!d.days)return notify('Pilih minimal satu hari.');
  d.page=key;form();
 }
 function quickDue(v){
@@ -107,7 +112,7 @@ function dueText(d){
 function mainEditor(d){
  const category=[groupText(d),kind(d)?.name].filter(Boolean).join(' · ');
  const extras=[d.files.length+d.urls.length?(d.files.length+d.urls.length)+' lampiran':'',d.priority==='high'?'Penting':'',!d.inbox&&d.freq!=='none'?frequency[d.freq]:'',d.checks.length?d.checks.length+' langkah':'',d.pinned?'Disematkan':''].filter(Boolean);
- return '<div class="micfield"><input id="name" class="field quicktitle" placeholder="Nama agenda" aria-label="Nama agenda" enterkeyhint="done" autocomplete="off" maxlength="500" value="'+safe(d.title)+'">'+icoBtn('Mic','Isi dengan suara','voice')+'</div>'+
+ return '<div class="micfield"><input id="name" class="field quicktitle" placeholder="Nama agenda" aria-label="Nama agenda" enterkeyhint="done" autocomplete="off" maxlength="500" value="'+safe(d.title)+'">'+icoBtn('Mic','Suara','voice')+'</div>'+
  '<div id="parseNote" '+(!formMsg?'hidden':'')+'>'+hint(safe(formMsg))+
  (d.alt?'<div class="chips">'+d.alt.map(x=>chip(x.replace(':','.'),'chooseTime',x)).join('')+'</div>':'')+'</div>'+
  btn('Baca waktu dari judul','parse','link parseLink','id="readLine" hidden')+
@@ -115,9 +120,8 @@ function mainEditor(d){
  '<div class="editorList">'+editorRow('CalendarDays',dueText(d),'when')+
  editorRow('Layers','Kelompok','group','<span class="choice">'+safe(category)+'</span>')+
  (!d.inbox?'<div id="preview"></div>':'')+
- 
- (d.study?input('studyTarget','Target belajar (opsional)',d.target,'text','placeholder="Mis. Pahami bab 2" maxlength="180"'):'')+
- editorRow('Settings2','Opsi lainnya','more',extras.length?'<span class="choice">'+safe(extras.slice(0,2).join(' · '))+'</span>':'')+'</div>'+toggle('syncOther','Sinkronkan ke perangkat lain',d.syncOther!==false&&!d.localOnly);
+ (d.study?input('studyTarget','Target belajar',d.target,'text','placeholder="Mis. Bab 2" maxlength="180"'):'')+
+ editorRow('Settings2','Opsi lainnya','more',extras.length?'<span class="choice">'+safe(extras.slice(0,2).join(' · '))+'</span>':'')+'</div>'+toggle('syncOther','Sinkronkan',d.syncOther!==false&&!d.localOnly);
 }
 function dateEditor(d){
  return pair(input('date','Tanggal',d.date,'date','required min="'+TODAY+'"'),input('time','Jam',d.time,'time','required'))+
@@ -139,14 +143,14 @@ function moreEditor(d){
  '<div class="settingsRow priority"><span>Prioritas</span><select id="priority" class="field" aria-label="Prioritas">'+choices(colors,d.priority)+'</select></div>'+toggle('pinned','Sematkan di beranda',d.pinned);
 }
 function repeatEditor(d){
- return (d.series?select('scope','Ubah jadwal untuk',{one:'Kali ini saja',next:'Kali ini dan berikutnya',all:'Seluruh seri yang belum selesai'},d.scope):'')+
- (d.series&&d.scope==='one'?hint('Pilih cakupan lain jika ingin mengubah pola pengulangan.') :
- select('freq','Seberapa sering?',frequency,d.freq)+
+ return (d.series?select('scope','Ubah untuk',{one:'Kali ini saja',next:'Kali ini & berikutnya',all:'Seluruh seri'},d.scope):'')+
+ (d.series&&d.scope==='one'?'' :
+ select('freq','Pengulangan',frequency,d.freq)+
  (d.freq==='days'?'<div id="weekdays" class="chips">'+dayLabels.map((l,i)=>'<label class="check"><input type="checkbox" name="weekday" value="'+(i+1)+'" '+(d.days.includes(String(i+1))?'checked':'')+'>'+l+'</label>').join('')+'</div>':'')+
- (d.freq!=='none'?(d.freq!=='days'?input('every','Setiap berapa '+({weekly:'minggu',daily:'hari'}[d.freq]||'bulan')+'?',d.every,'number','required min="1" max="365"'):'')+input('until','Berakhir pada (opsional)',d.until,'date','min="'+d.date+'"')+hint('Jadwal pertama mengikuti tanggal agenda.'):''));
+ (d.freq!=='none'?(d.freq!=='days'?input('every','Setiap ('+({weekly:'minggu',daily:'hari'}[d.freq]||'bulan')+')',d.every,'number','required min="1" max="365"'):'')+input('until','Berakhir pada',d.until,'date','min="'+d.date+'"'):''));
 }
 function checkEditor(d){
- return d.checks.map((x,i)=>'<div class="quietbox stack tight"><div class="row"><input class="field" data-checkname maxlength="120" aria-label="Langkah '+(i+1)+'" placeholder="Langkah '+(i+1)+'" value="'+safe(x.name)+'">'+btn(ic('X'),'removeCheck','close','data-val="'+i+'" aria-label="Hapus langkah"')+'</div>'+(!d.inbox?input('checktime'+i,'Ingatkan langkah (opsional)',x.due,'datetime-local'):'')+'</div>').join('')+btn('+ Tambah langkah','addCheck');
+ return d.checks.map((x,i)=>'<div class="quietbox stack tight"><div class="row"><input class="field" data-checkname maxlength="120" aria-label="Langkah '+(i+1)+'" placeholder="Langkah '+(i+1)+'" value="'+safe(x.name)+'">'+btn(ic('X'),'removeCheck','close','data-val="'+i+'" aria-label="Hapus"')+'</div>'+(!d.inbox?input('checktime'+i,'Pengingat',x.due,'datetime-local'):'')+'</div>').join('')+btn('+ Tambah langkah','addCheck');
 }
 function pageBody(d){
  switch(d.page){
@@ -156,11 +160,11 @@ function pageBody(d){
   case 'more':return moreEditor(d);
   case 'repeat':return repeatEditor(d);
   case 'checks':return checkEditor(d);
-  case 'travel':return input('begin','Mulai mengerjakan',d.begin,'datetime-local')+pair(input('prep','Bersiap (menit)',d.prep||'','number','min="0" max="10080"'),input('trip','Perjalanan (menit)',d.trip||'','number','min="0" max="10080"'))+hint('Waktu berangkat dan bersiap dihitung mundur dari jam agenda.');
-  case 'alarm':return select('profile','Profil pengingat',profileOptions(),d.profile)+btn('Kelola jenis profil','manageFromAlarm','link')+alarmForm(d.rules)+
-   btn('Simpan sebagai bawaan profil ini','saveFromAlarm','secondary')+hint('Simpan agar agenda berikutnya memakai pengaturan ini saat kamu memilih profil yang sama. Pilih Selesai saja untuk mengubah agenda ini.')+toggle('override','Tetap bunyi saat fokus atau jam tenang',d.override);
+  case 'travel':return input('begin','Mulai mengerjakan',d.begin,'datetime-local')+pair(input('prep','Bersiap (mnt)',d.prep||'','number','min="0" max="10080"'),input('trip','Perjalanan (mnt)',d.trip||'','number','min="0" max="10080"'));
+  case 'alarm':return select('profile','Profil pengingat',profileOptions(),d.profile)+btn('Kelola profil','manageFromAlarm','link')+alarmForm(d.rules)+
+   btn('Simpan ke profil','saveFromAlarm','secondary')+toggle('override','Tetap bunyi saat jam tenang',d.override);
   case 'extra':return extraFields(d).map((name,i)=>input('ex'+i,safe(name),d.extra[name]||'','text','data-extra="'+safe(name)+'" maxlength="200"')).join('');
-  case 'place':return input('place','Lokasi (opsional)',d.place);
+  case 'place':return input('place','Lokasi',d.place);
   case 'materials':return materialsEditor(d);
   case 'pick':return pickFromLibrary(d);
   case 'notes':return '<label><span class="labels">Catatan</span><textarea id="notes" class="field" rows="4" maxlength="4000">'+safe(d.notes||'')+'</textarea></label>';
@@ -169,7 +173,7 @@ function pageBody(d){
 function form(keep=false){
  tick();const d=draft,main=d.page==='main',[name,parent]=editorPages[d.page];
  const heading=main?sheetTitle(d.id?'Ubah agenda':name):backTitle(name,'toPane',parent);
- const label=main?(d.inbox?'Simpan tanpa jadwal':d.id?'Simpan perubahan':'Simpan agenda'):d.page==='when'?'Gunakan waktu ini':d.page==='pick'?'Gunakan pilihan':'Selesai';
+ const label=main?(d.inbox?'Simpan':d.id?'Simpan':'Simpan agenda'):d.page==='when'?'Gunakan':'Selesai';
  openSheet(heading+'<form id="form" class="pane-'+d.page+'" novalidate>'+pageBody(d)+
  '<div class="bottomAction"><div id="formError" role="status" class="hint danger"></div>'+submit(label)+'</div></form>',keep);
  if(main)updatePreview();
@@ -192,10 +196,9 @@ function updatePreview(){
   else if(!sound.length&&enabled){
    if(arr.some(q=>q.quiet))message='Alarm diheningkan';
    else{
-    message='Waktu alarm sudah lewat';
+    message='Alarm saat tenggat';
     const mins=Math.floor((timeLeft-15000)/M);
     if(mins>0){const before=Math.min(mins,Math.max(1,Math.ceil(timeLeft/M)-3));opt='<div class="chips">'+chip('Bunyikan '+when(instant(t.due)-before*M),'adapt',before)+chip('Tanpa bunyi','adapt',0)+'</div>'}
-    else message='Hanya notifikasi tenggat';
    }
   }
   const same=tasks.find(x=>x.id!==t.id&&!x.done&&!x.cancel&&x.due===t.due);
@@ -215,21 +218,20 @@ function saveForm(){
  capture();tick();const d=draft;
  if(!d.title.trim()){$('name').focus();return notify('Isi nama agenda.');}
  if(!d.inbox&&!d.read&&!d.id&&hasTimeWords(d.title)){applyLine();return}
- if(d.title.length>120)return notify('Ringkas judul hingga 120 karakter.');
- if(!d.inbox&&d.alt)return notify('Pilih jam pagi atau malam terlebih dahulu.');
+ if(d.title.length>120)return notify('Maksimal 120 karakter.');
+ if(!d.inbox&&d.alt)return notify('Pilih jam pagi atau malam.');
  const t=asTask(d),prior=find(t.id);
- if(prior&&(prior.done||prior.cancel))return notify('Status sudah berubah. Buka kembali agenda ini.');
+ if(prior&&(prior.done||prior.cancel))return notify('Status sudah berubah.');
  if(!d.inbox){
- if(!(instant(t.due)>NOW))return notify('Pilih tenggat setelah waktu sekarang.');
+ if(!(instant(t.due)>NOW))return notify('Pilih waktu yang akan datang.');
  if(t.begin&&t.begin>=t.due)return notify('Waktu mulai harus sebelum tenggat.');
- if(t.checks.some(x=>x.due&&x.due>=t.due))return notify('Atur pengingat ceklis sebelum tenggat.');
- if((!prior||scheduleKey(prior)!==scheduleKey(t))&&t.rules.a.length&&instant(t.due)-NOW<=Math.min(...t.rules.a)*M&&instant(t.due)-NOW>75000)return notify('Semua alarm sudah lewat. Pilih waktu pengganti atau Tanpa bunyi.');
+ if(t.checks.some(x=>x.due&&x.due>=t.due))return notify('Pengingat ceklis harus sebelum tenggat.');
  if(d.freq==='days'&&!d.days&&d.scope!=='one')return notify('Pilih minimal satu hari.');
- if(d.freq!=='none'&&d.scope!=='one'&&d.until&&d.until<d.date)return notify('Tanggal akhir pengulangan terlalu awal.');
+ if(d.freq!=='none'&&d.scope!=='one'&&d.until&&d.until<d.date)return notify('Tanggal akhir terlalu awal.');
  }
- if(t.url&&!/^https?:\/\//i.test(t.url))return notify('Periksa angka dan tautan. Awali tautan dengan https://');
+ if(t.url&&!/^https?:\/\//i.test(t.url))return notify('Awali tautan dengan https://.');
  if(!prior||scheduleKey(prior)!==scheduleKey(t)){t.scheduledAt=Date.now();delete t.snooze;delete t.laterSound}
- log(t,prior?prior.due!==t.due?'Dijadwalkan ulang · '+shortDue(t):'Agenda diubah':'Dibuat');
+ log(t,prior?prior.due!==t.due?'Dijadwalkan ulang · '+shortDue(t):'Diubah':'Dibuat');
  if(d.series&&d.scope!=='one'&&!d.inbox){
    const old=db.series.find(x=>x.id===d.seriesId);
    if(d.scope==='all'&&old){
@@ -248,7 +250,7 @@ function saveForm(){
  }
  let pos=tasks.findIndex(x=>x.id===t.id);if(pos<0)tasks.push(t);else tasks[pos]=t;
  if(!persist())return;
- closeSheet();render();if(t.study&&t.due&&t.files.length){return studyReminder(t)}notify(t.due?'Tersimpan · '+shortDue(t):'Agenda tanpa jadwal tersimpan.');
+ closeSheet();render();if(t.study&&t.due&&t.files.length){return studyReminder(t)}notify(t.due?'Tersimpan · '+shortDue(t):'Tersimpan.');
 }
 function editAction(a,v){
  if(a==='toPane')return goPage(v);
@@ -277,10 +279,10 @@ function closeTask(t,action){
  if(action==='restore'){t.done=false;t.cancel=false;delete t.doneAt;log(t,'Dipulihkan')}
  else{t.done=action==='done';t.cancel=!t.done;t.doneAt=Date.now();delete t.snooze;log(t,t.done?'Selesai':'Dibatalkan')}
  if(!persist())return;
- closeSheet();render();undoData=before;notify(action==='restore'?'Dipulihkan.':action==='done'?'Agenda selesai.':'Agenda dibatalkan.',true)
+ closeSheet();render();undoData=before;notify(action==='restore'?'Dipulihkan.':action==='done'?'Selesai.':'Dibatalkan.',true)
 }
 function postpone(t){
  const d=new Date(wallClock()+cfg.snooze*M).toISOString().slice(0,16);
- openSheet(sheetTitle('Ingatkan lagi')+hint('Tenggat tetap '+shortDue(t)+'.')+'<div class="chips">'+[...new Set([5,10,15,30,60,cfg.snooze])].map(x=>chip(x+' mnt','delay',x)).join('')+'</div>'+input('later','Waktu pilihan',d,'datetime-local')+toggle('beep','Bunyikan alarm',true)+'<p class="danger hint" id="delayWarn"></p>'+taskBtn(t,'Jadwalkan pengingat','delaySave','primary'));
- $('later').onchange=()=>{$('delayWarn').textContent=val('later')>=t.due?'Pengingat ini akan melewati tenggat.':''};$('later').onchange()
+ openSheet(sheetTitle('Ingatkan lagi')+'<div class="chips">'+[...new Set([5,10,15,30,60,cfg.snooze])].map(x=>chip(x+' mnt','delay',x)).join('')+'</div>'+input('later','Waktu pilihan',d,'datetime-local')+toggle('beep','Bunyikan alarm',true)+'<p class="danger hint" id="delayWarn"></p>'+taskBtn(t,'Jadwalkan','delaySave','primary'));
+ $('later').onchange=()=>{$('delayWarn').textContent=val('later')>=t.due?'Melewati tenggat.':''};$('later').onchange()
 }

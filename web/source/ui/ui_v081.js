@@ -1,4 +1,4 @@
-/* MaMind v0.8.1 — Menu Cepat Opsi 2, Gestur Tahan & Geser Tombol +, Panel Izin Web */
+/* MaMind v1.0.1 — Menu Cepat Opsi 2, Gestur Tahan & Geser Tombol + (Android-Smooth), Panel Izin */
 let mmSuppressPlusTap = false;
 
 function openPlusQuickMenu() {
@@ -10,20 +10,19 @@ function openPlusQuickMenu() {
   bd.id = 'mm-plus-backdrop';
   bd.innerHTML =
     '<div class="mm-plus-sheet" role="dialog" aria-label="Buat baru">' +
-      '<h3>Mau buat apa?</h3>' +
-      '<p class="mm-sub">Tips: Tahan tombol + lalu geser kiri (Suara Alarm) atau kanan (Suara Agenda).</p>' +
+      '<h3>Buat baru</h3>' +
       '<div class="mm-plus-options">' +
         '<button type="button" class="mm-plus-opt" data-opt="agenda">' +
           '<span class="mm-soft-badge" style="--badge-c:#246348">' + ic('CalendarMinimal') + '</span>' +
-          '<span><strong>Buat Agenda</strong><small>Jadwal kegiatan, tugas, tenggat & lampiran</small></span>' +
+          '<span><strong>Agenda</strong><small>Jadwal & tenggat</small></span>' +
         '</button>' +
         '<button type="button" class="mm-plus-opt" data-opt="alarm">' +
           '<span class="mm-soft-badge" style="--badge-c:#d96b27">' + ic('AlarmClock') + '</span>' +
-          '<span><strong>Buat Alarm</strong><small>Sekali pakai (auto-hapus) atau alarm rutin</small></span>' +
+          '<span><strong>Alarm</strong><small>Sekali atau rutin</small></span>' +
         '</button>' +
         '<button type="button" class="mm-plus-opt" data-opt="todo">' +
           '<span class="mm-soft-badge" style="--badge-c:#3b66b0">' + ic('ListLines') + '</span>' +
-          '<span><strong>Buat To-Do List</strong><small>Catatan harian, rentang jam, atau batch suara</small></span>' +
+          '<span><strong>To-Do List</strong><small>Daftar harian</small></span>' +
         '</button>' +
       '</div>' +
     '</div>';
@@ -40,85 +39,177 @@ function openPlusQuickMenu() {
   document.body.appendChild(bd);
 }
 
-// Hold-and-Drag Gesture on Nav '+' Button (touch & mouse) — Left: Voice Alarm, Right: Voice Agenda
+// Smooth Hold-and-Drag Gesture on Nav '+' Button (Android WebView + Desktop)
+// Left: Voice Alarm, Right: Voice Agenda
 (function setupPlusHoldDrag() {
-  let holdTimer = null, armed = false, startX = 0, dir = '';
+  let pressing = false, armed = false, holdTimer = null;
+  let activeBtn = null, activePointerId = null;
+  let startX = 0, lastX = 0, dir = '';
   let hud = null;
+
+  function haptic(type) {
+    if (typeof mmHaptic === 'function') mmHaptic(type);
+    else if (navigator.vibrate) {
+      try { navigator.vibrate(type === 'success' ? [26, 22, 42] : type === 'hit' ? 18 : 12); } catch {}
+    }
+  }
 
   function showHud() {
     if (hud) hud.remove();
     hud = document.createElement('div');
     hud.id = 'mm-gesture-hud';
     hud.innerHTML =
-      '<span class="mm-gest-side" id="mmGestLeft">' + ic('AlarmClock') + ' Suara Alarm</span>' +
-      '<span class="mm-gest-center"></span>' +
-      '<span class="mm-gest-side" id="mmGestRight">Suara Agenda ' + ic('CalendarMinimal') + '</span>';
+      '<span class="mm-gest-side" id="mmGestLeft">' + ic('AlarmClock') + ' Alarm</span>' +
+      '<span class="mm-gest-track"><i class="mm-gest-dot" id="mmGestDot"></i></span>' +
+      '<span class="mm-gest-side" id="mmGestRight">Agenda ' + ic('CalendarMinimal') + '</span>';
     document.body.appendChild(hud);
   }
-  function clearGesture() {
-    clearTimeout(holdTimer); holdTimer = null;
-    if (hud) { hud.remove(); hud = null; }
-    armed = false; dir = '';
+
+  function armGesture() {
+    if (armed || !pressing) return;
+    armed = true;
+    mmSuppressPlusTap = true;
+    clearTimeout(holdTimer);
+    holdTimer = null;
+    document.body.classList.add('mm-gest-lock');
+    if (activeBtn) activeBtn.classList.add('mm-plus-dragging');
+    haptic('tick');
+    showHud();
+    updateVisual(lastX);
   }
+
+  function updateVisual(clientX) {
+    if (!armed) return;
+    const dx = clientX - startX;
+    const clampedBtn = Math.max(-30, Math.min(30, dx * 0.36));
+    if (activeBtn) {
+      activeBtn.style.transform = 'translate3d(' + clampedBtn.toFixed(1) + 'px, -5px, 0) scale(1.08)';
+    }
+    const dot = $('mmGestDot');
+    if (dot) {
+      const clampedDot = Math.max(-14, Math.min(14, dx * 0.28));
+      dot.style.transform = 'translate3d(' + clampedDot.toFixed(1) + 'px, 0, 0)';
+    }
+    const nextDir = dx <= -34 ? 'left' : dx >= 34 ? 'right' : '';
+    if (nextDir !== dir) {
+      dir = nextDir;
+      if (dir) haptic('hit');
+      $('mmGestLeft')?.classList.toggle('armed', dir === 'left');
+      $('mmGestRight')?.classList.toggle('armed', dir === 'right');
+      if (hud) {
+        hud.classList.toggle('is-left', dir === 'left');
+        hud.classList.toggle('is-right', dir === 'right');
+      }
+    }
+  }
+
+  function resetState() {
+    clearTimeout(holdTimer);
+    holdTimer = null;
+    if (activeBtn) {
+      if (activePointerId !== null) {
+        try { activeBtn.releasePointerCapture(activePointerId); } catch {}
+      }
+      activeBtn.classList.remove('mm-plus-dragging');
+      activeBtn.style.transform = '';
+    }
+    document.body.classList.remove('mm-gest-lock');
+    if (hud) { hud.remove(); hud = null; }
+    pressing = false;
+    armed = false;
+    activeBtn = null;
+    activePointerId = null;
+    dir = '';
+  }
+
+  function finishGesture(cancelled = false) {
+    if (!pressing) return;
+    const wasArmed = armed;
+    const chosen = cancelled ? '' : dir;
+    resetState();
+    if (!wasArmed) return;
+    if (chosen === 'left') {
+      haptic('success');
+      mmOpenSmartVoice({ mode: 'alarm', autoStart: true });
+    } else if (chosen === 'right') {
+      haptic('success');
+      mmOpenSmartVoice({ mode: 'agenda', autoStart: true });
+    }
+    setTimeout(() => { mmSuppressPlusTap = false; }, 260);
+  }
+
+  document.addEventListener('contextmenu', e => {
+    if (e.target.closest('.nav .nbtn.plus')) e.preventDefault();
+  });
 
   document.addEventListener('pointerdown', e => {
     const plusBtn = e.target.closest('.nav .nbtn.plus');
-    if (!plusBtn) return;
+    if (!plusBtn || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    resetState();
+    pressing = true;
+    activeBtn = plusBtn;
+    activePointerId = e.pointerId;
     startX = e.clientX;
-    dir = '';
-    holdTimer = setTimeout(() => {
-      armed = true;
-      mmSuppressPlusTap = true;
-      if (navigator.vibrate) try { navigator.vibrate(18); } catch {}
-      showHud();
-    }, 240);
+    lastX = e.clientX;
+    try { plusBtn.setPointerCapture(e.pointerId); } catch {}
+    holdTimer = setTimeout(armGesture, 200);
   });
 
-  document.addEventListener('pointermove', e => {
-    if (!armed) return;
-    const dx = e.clientX - startX;
-    dir = dx <= -38 ? 'left' : dx >= 38 ? 'right' : '';
-    $('mmGestLeft')?.classList.toggle('armed', dir === 'left');
-    $('mmGestRight')?.classList.toggle('armed', dir === 'right');
-  });
-
-  function onRelease() {
-    if (!armed) { clearTimeout(holdTimer); holdTimer = null; return; }
-    const chosen = dir;
-    clearGesture();
-    if (chosen === 'left') {
-      mmOpenSmartVoice({ mode: 'alarm', autoStart: true });
-    } else if (chosen === 'right') {
-      mmOpenSmartVoice({ mode: 'agenda', autoStart: true });
-    } else {
-      notify('Gestur dibatalkan.');
+  window.addEventListener('pointermove', e => {
+    if (!pressing || e.pointerId !== activePointerId) return;
+    lastX = e.clientX;
+    if (!armed && Math.abs(lastX - startX) >= 18) {
+      armGesture();
+      return;
     }
-    setTimeout(() => { mmSuppressPlusTap = false; }, 120);
-  }
-  document.addEventListener('pointerup', onRelease);
-  document.addEventListener('pointercancel', clearGesture);
+    if (armed) updateVisual(lastX);
+  }, { passive: true });
+
+  // Prevent Android WebView from hijacking horizontal drag on '+' into scroll/cancel
+  window.addEventListener('touchmove', e => {
+    if (!pressing) return;
+    if (e.touches && e.touches[0]) {
+      lastX = e.touches[0].clientX;
+      if (!armed && Math.abs(lastX - startX) >= 16) armGesture();
+      if (armed) updateVisual(lastX);
+    }
+    if (e.cancelable) e.preventDefault();
+  }, { passive: false });
+
+  window.addEventListener('pointerup', e => {
+    if (!pressing || e.pointerId !== activePointerId) return;
+    finishGesture(false);
+  });
+
+  window.addEventListener('touchend', () => {
+    if (pressing) finishGesture(false);
+  });
+
+  window.addEventListener('pointercancel', e => {
+    if (!pressing || e.pointerId !== activePointerId) return;
+    finishGesture(true);
+  });
 })();
 
 // Enhanced Web Permissions & Live Test Center
 function openWebPermissionsHub() {
   const notifPerm = window.Notification?.permission || 'unsupported';
   openSheet(
-    managerHeading('Izin browser & uji layar', 'settings') +
-    hint('Aktifkan izin berikut agar notifikasi, suara, mikrofon Smart Voice, dan lokasi sholat berjalan optimal di Web.') +
+    managerHeading('Izin & uji layar', 'settings') +
     '<div class="stack">' +
-      '<div class="settingsRow"><b>Notifikasi browser</b>' + btn(notifPerm === 'granted' ? 'Diizinkan' : 'Aktifkan', 'mmReqNotif', 'chip') + '</div>' +
-      '<div class="settingsRow"><b>Izin mikrofon (Smart Voice)</b>' + btn('Uji & izinkan', 'mmReqMic', 'chip') + '</div>' +
-      '<div class="settingsRow"><b>Aktivasi audio (Nada & "MaMind!")</b>' + btn(mmAudioUnlocked ? 'Aktif' : 'Aktifkan', 'mmReqAudio', 'chip') + '</div>' +
-      '<div class="settingsRow"><b>Lokasi GPS (Jadwal Sholat)</b>' + btn('Deteksi GPS', 'mmSholatGPS', 'chip') + '</div>' +
+      '<div class="settingsRow"><b>Notifikasi</b>' + btn(notifPerm === 'granted' ? 'Aktif' : 'Izinkan', 'mmReqNotif', 'chip') + '</div>' +
+      '<div class="settingsRow"><b>Mikrofon</b>' + btn('Izinkan', 'mmReqMic', 'chip') + '</div>' +
+      '<div class="settingsRow"><b>Audio</b>' + btn(mmAudioUnlocked ? 'Aktif' : 'Aktifkan', 'mmReqAudio', 'chip') + '</div>' +
+      '<div class="settingsRow"><b>Lokasi GPS</b>' + btn('Deteksi', 'mmSholatGPS', 'chip') + '</div>' +
     '</div>' +
     '<hr class="divider">' +
-    '<span class="labels">Uji tampilan & notifikasi v0.8.1</span>' +
+    '<span class="labels">Uji tampilan</span>' +
     '<div class="chips">' +
-      btn('Uji Notif 40dp', 'mmTestNotif40', 'mm-pill-btn active') +
-      btn('Uji Layar Alarm', 'mmTestScreenAlarm', 'mm-pill-btn') +
-      btn('Uji Layar Agenda', 'mmTestScreenAgenda', 'mm-pill-btn') +
-      btn('Uji Layar Sholat', 'mmTestScreenSholat', 'mm-pill-btn') +
-      btn('Uji Smart Voice', 'mmTestSmartVoice', 'mm-pill-btn') +
+      btn('Notif', 'mmTestNotif40', 'mm-pill-btn active') +
+      btn('Alarm', 'mmTestScreenAlarm', 'mm-pill-btn') +
+      btn('Agenda', 'mmTestScreenAgenda', 'mm-pill-btn') +
+      btn('Sholat', 'mmTestScreenSholat', 'mm-pill-btn') +
+      btn('Suara', 'mmTestSmartVoice', 'mm-pill-btn') +
     '</div>'
   );
 }
@@ -130,31 +221,31 @@ Object.assign(deskActions, {
     const next = !mmTodoNotifEnabled();
     mmSetTodoNotifEnabled(next);
     render();
-    notify(next ? 'Notifikasi To-Do berwaktu diaktifkan.' : 'Notifikasi To-Do dimatikan.');
+    notify(next ? 'Notifikasi To-Do aktif.' : 'Notifikasi To-Do nonaktif.');
   },
   mmTodoClearAll: () => {
-    if (!db.todos.length) return notify('Daftar To-Do sudah kosong.');
+    if (!db.todos.length) return notify('To-Do sudah kosong.');
     const backup = clone(db.todos);
     db.todos = [];
     if (persist()) {
       render();
-      undoNotice('Semua To-Do dihapus (' + backup.length + ' item).', () => {
+      undoNotice(backup.length + ' To-Do dihapus.', () => {
         db.todos = backup; persist(); render();
       });
     }
   },
   mmReqNotif: async () => {
     try { await Notification.requestPermission(); openWebPermissionsHub(); }
-    catch { notify('Browser tidak mendukung Notification API.'); }
+    catch { notify('Notifikasi tidak didukung.'); }
   },
   mmReqMic: async () => {
     try {
       const s = await navigator.mediaDevices.getUserMedia({ audio: true });
       s.getTracks().forEach(t => t.stop());
-      notify('Izin mikrofon aktif!');
-    } catch { notify('Izin mikrofon ditolak oleh browser.'); }
+      notify('Mikrofon aktif.');
+    } catch { notify('Izin mikrofon ditolak.'); }
   },
-  mmReqAudio: () => { mmUnlockAudio(); mmPlayTone(mmTonePrefs().notif, { category: 'notif' }); notify('Audio diaktifkan!'); },
+  mmReqAudio: () => { mmUnlockAudio(); mmPlayTone(mmTonePrefs().notif, { category: 'notif' }); notify('Audio aktif.'); },
   mmTestNotif40: () => {
     closeSheet();
     mmShowHeadsUp({
@@ -162,13 +253,13 @@ Object.assign(deskActions, {
       group: 'Kepanitiaan',
       urgency: 'urgent',
       badge: '5 mnt',
-      title: '5 menit lagi: Rapat Koordinasi',
-      body: 'Segera merapat ke ruang diskusi, 5 menit lagi dimulai.'
+      title: 'Rapat Koordinasi',
+      body: '5 menit lagi'
     });
   },
   mmTestScreenAlarm: () => {
     closeSheet();
-    mmOpenRingScreen({ kind: 'alarm', routine: true, clock: '05:00', title: 'Bangun Subuh', subtitle: 'Alarm Rutin · Setiap hari' });
+    mmOpenRingScreen({ kind: 'alarm', routine: true, clock: '05:00', title: 'Bangun Subuh', subtitle: 'Alarm Rutin' });
   },
   mmTestScreenAgenda: () => {
     closeSheet();
@@ -176,14 +267,14 @@ Object.assign(deskActions, {
   },
   mmTestScreenSholat: () => {
     closeSheet();
-    mmOpenRingScreen({ kind: 'sholat', sholatName: 'Maghrib', clock: '18:05', city: mmSholatCfg().city, title: 'Waktu Sholat Maghrib', subtitle: mmSholatCfg().city + ' · Standar Kemenag RI' });
+    mmOpenRingScreen({ kind: 'sholat', sholatName: 'Maghrib', clock: '18:05', city: mmSholatCfg().city, title: 'Waktu Sholat Maghrib', subtitle: mmSholatCfg().city + ' · Kemenag RI' });
   },
   mmTestSmartVoice: () => { closeSheet(); mmOpenSmartVoice({ mode: 'auto', autoStart: false }); }
 });
 
 // Expose public diagnostic handle
 window.MaMindV081 = {
-  version: '0.8.1-clean',
+  version: '1.0.1-clean',
   tones: MM_TONES,
   openPlusQuickMenu,
   openSmartVoice: mmOpenSmartVoice,

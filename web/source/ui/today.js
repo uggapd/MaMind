@@ -2,7 +2,7 @@ const pageIcons={home:'House',calendar:'CalendarDays',new:'Plus',library:'Librar
 let weekly=false;
 function navBar(){
   let keys=cfg.nav.slice();keys.splice(2,0,'new');
-  nav.innerHTML=keys.map(a=>btn(ic(pageIcons[a])+(a==='new'?'':'<span>'+(a==='all'?'Profil':titles[a])+'</span>'),a==='new'?'plusMenu':a,'nbtn '+(a==='new'?'plus':tab===a?'on':''),'aria-label="'+(titles[a]||'Buat baru')+'" title="'+(titles[a]||'Ketuk: menu cepat · Tahan & geser kiri: Suara Alarm · kanan: Suara Agenda')+'"'+(a===tab?' aria-current="page"':''))).join('');
+  nav.innerHTML=keys.map(a=>btn(ic(pageIcons[a])+(a==='new'?'':'<span>'+(a==='all'?'Profil':titles[a])+'</span>'),a==='new'?'plusMenu':a,'nbtn '+(a==='new'?'plus':tab===a?'on':''),'aria-label="'+(titles[a]||'Buat baru')+'"'+(a===tab?' aria-current="page"':''))).join('');
   nav.innerHTML+='<small class="byUgga">'+byline+'</small>';
   if(!$('logo').firstChild)$('logo').innerHTML=logo();setAccent($('accentPicker')?accentChosen:readAccent());
 }
@@ -14,12 +14,12 @@ function row(t){
    '<span class="grow"><strong>'+(t.pinned?'★ ':'')+safe(t.title)+'</strong><small>'+safe(meta)+'</small>'+(n?bar(f,n):'')+'</span><span class="clocktxt">'+
    (t.due?(t.due.startsWith(TODAY)?'':sdate(t.due)+'<br>')+time(t.due):'')+(state?'<span>'+state+'</span>':'')+'</span>','detail','task '+(overdue(t)?'late':''));
 }
-function rows(list,empty='Tidak ada agenda pada tanggal ini.'){return '<div class="rows">'+(list.length?list.map(row).join(''):'<p class="empty">'+empty+'</p>')+'</div>'}
+function rows(list,empty='Belum ada agenda.'){return '<div class="rows">'+(list.length?list.map(row).join(''):'<p class="empty">'+empty+'</p>')+'</div>'}
 function bar(n,m){return '<div class="bar"><span style="width:'+Math.round(n*100/(m||1))+'%"></span></div>'}
 function card(title,body,extra=''){return '<section class="card">'+(title?'<div class="sectionhead"><h2>'+title+'</h2>'+extra+'</div>':'')+body+'</section>'}
 function hero(t){
  const catFn = typeof mmPeekingCatSVG === 'function' ? mmPeekingCatSVG : () => '';
- if(!t)return '<section class="feature emptyhero mm-hero-dynamic mm-hero-relaxed"><div class="text"><span class="tag">'+ic('Bell')+' MaMind</span><h2>Belum ada jadwal</h2><p>Catat tugas, alarm, atau pengingat dengan mudah.</p>'+btn(ic('Plus')+' Tambah agenda','new','mini')+'</div><div class="mm-hero-right"><div class="mm-peeking-cat">'+catFn('relaxed')+'</div><div class="paper"><span>'+fmt(NOW,{month:'short'}).toUpperCase()+'</span><b>'+Number(TODAY.slice(-2))+'</b></div></div></section>';
+ if(!t)return '<section class="feature emptyhero mm-hero-dynamic mm-hero-relaxed"><div class="text"><span class="tag">'+ic('Bell')+' MaMind</span><h2>Belum ada jadwal</h2>'+btn(ic('Plus')+' Tambah agenda','new','mini')+'</div><div class="mm-hero-right"><div class="mm-peeking-cat">'+catFn('relaxed')+'</div><div class="paper"><span>'+fmt(NOW,{month:'short'}).toUpperCase()+'</span><b>'+Number(TODAY.slice(-2))+'</b></div></div></section>';
  const delta = instant(t.due) - NOW;
  const hrs = delta / 3600000;
  const phase = overdue(t) ? 'overdue' : hrs < 6 ? 'urgent' : hrs <= 72 ? 'approaching' : 'relaxed';
@@ -37,7 +37,7 @@ function permissionBanner(){
  const p=JSON.parse(Device.accessStatus());
  if(!nativeMode)return '';
  if(!p.error&&p.exact&&p.notifications&&(!cfg.board||p.board))return '';
- const txt=p.error?'Jadwal perlu diperiksa':!p.notifications?'Notifikasi belum aktif':!p.exact?'Alarm bisa terlambat':'Notifikasi agenda aktif diblokir';
+ const txt=p.error?'Jadwal perlu diperiksa':!p.notifications?'Notifikasi belum aktif':!p.exact?'Alarm tepat waktu nonaktif':'Panel agenda diblokir';
  return '<div class="between quietbox block"><b class="hint">'+txt+'</b>'+btn('Periksa','permissions','link')+'</div>';
 }
 function weekStrip(list){
@@ -49,9 +49,9 @@ function home(){
  let late=pending.filter(overdue).sort((a,b)=>b.due.localeCompare(a.due)),next=all[0]||late[0];
  const items=pending.filter(t=>t!==next),tomorrow=day(dateOf(TODAY)+D),soon=all.find(t=>t!==next&&!t.due.startsWith(TODAY))?.due.slice(0,10);
  const total=tasks.filter(t=>t.due.startsWith(TODAY)&&!t.cancel),n=total.filter(t=>t.done).length;
- const used=new Set(),views={hero:hero(next),sholat:typeof sholatCard==='function'?sholatCard():'',alarm:typeof alarmCard==='function'?alarmCard():'',week:card(blocks.week,weekStrip(all)+(focusDay===TODAY?'':'<hr class="divider"><h3>'+dateLabel(focusDay)+'</h3>'+rows(all.filter(t=>t.due.startsWith(focusDay)))),'<div class="mm-head-actions">'+icoBtn('Plus','Tambah agenda untuk tanggal terpilih','newForDay','mm-mini-plus')+icoBtn('CalendarDays','Kalender','calendar','close')+'</div>'),
+ const used=new Set(),views={hero:hero(next),sholat:typeof sholatCard==='function'?sholatCard():'',alarm:typeof alarmCard==='function'?alarmCard():'',week:card(blocks.week,weekStrip(all)+(focusDay===TODAY?'':'<hr class="divider"><h3>'+dateLabel(focusDay)+'</h3>'+rows(all.filter(t=>t.due.startsWith(focusDay)))),'<div class="mm-head-actions">'+icoBtn('Plus','Tambah agenda','newForDay','mm-mini-plus')+icoBtn('CalendarDays','Kalender','calendar','close')+'</div>'),
   timer:studyCard(),todo:toDoCard(),reading:readingCard(),
-  stats:total.length?card(blocks.stats,bar(n,total.length)+hint(n+' dari '+total.length+' agenda selesai'),btn('Statistik','stats','link')):'',
+  stats:total.length?card(blocks.stats,bar(n,total.length)+hint(n+'/'+total.length+' selesai'),btn('Statistik','stats','link')):'',
   summary:nativeMode&&cfg.week?btn(ic('CalendarRange')+' Ringkasan '+summaryLine(),'prefEdit','link tiny','data-val="summaries"'):''};
  for(const key of ['late','pins','today','next']){
   if(!cfg.blocks.includes(key))continue;
@@ -59,16 +59,16 @@ function home(){
   list=list.filter(t=>!used.has(t.id));for(const t of list)used.add(t.id);
   if(!list.length)continue;
   const title=key==='late'?'<span class="danger">Terlambat</span>':key==='next'?(soon!==tomorrow?'Berikutnya':'Besok'):blocks[key];
-  views[key]=card(title,rows(list.slice(0,4)),list.length>4?btn('Lihat semua','showList','link','data-val="'+(key==='next'||key==='today'?'active':key)+'"'):'');
+  views[key]=card(title,rows(list.slice(0,4)),list.length>4?btn('Semua','showList','link','data-val="'+(key==='next'||key==='today'?'active':key)+'"'):'');
  }
- if(!views.stats)views.stats=card('Progres hari ini',hint('Belum ada agenda hari ini.'),btn('Statistik','stats','link'));
+ if(!views.stats)views.stats=card('Progres hari ini',hint('Belum ada agenda.'),btn('Statistik','stats','link'));
  const keys=liveKeys().filter(key=>views[key]);
  const content=keys.map(k=>'<div class="unit'+(Array.isArray(cfg.wideUnits)&&cfg.wideUnits.includes(k)?' isWide':'')+'" data-unit="'+k+'">'+views[k]+'</div>').join('');
- return permissionBanner()+'<div class="deskGrid">'+(content||card('Beranda kosong',btn('Pilih isi beranda','arrange','link')))+'</div>';
+ return permissionBanner()+'<div class="deskGrid">'+(content||card('Beranda kosong',btn('Atur beranda','arrange','link')))+'</div>';
 }
 function listByDay(ts){
  const days=new Map();ts.forEach(t=>{const d=t.due.slice(0,10);if(!days.has(d))days.set(d,[]);days.get(d).push(t)});
- return ts.length?[...days].map(([d,ls])=>card(d?dateLabel(d):'Tanpa jadwal',rows(ls))).join(''):card('',rows([],'Belum ada agenda di sini.'));
+ return ts.length?[...days].map(([d,ls])=>card(d?dateLabel(d):'Tanpa jadwal',rows(ls))).join(''):card('',rows([],'Belum ada agenda.'));
 }
 function calendarView(){
  const tabs='<div class="chips calTabs">'+chip('Bulan','calMode','month',!weekly)+chip('Minggu','calMode','week',weekly)+'</div>';
@@ -92,27 +92,26 @@ function filtered(){
  return listByDay(filtered);
 }
 function allView(){
- return '<div class="stack searchbar"><input id="query" class="field" type="search" placeholder="Cari judul, catatan, lokasi…" value="'+safe(query)+'">'+
+ return '<div class="stack searchbar"><input id="query" class="field" type="search" placeholder="Cari agenda…" value="'+safe(query)+'">'+
  '<div class="chips">'+Object.entries(filters).map(([k,l])=>chip(l,'filter',k,k===mode)).join('')+'</div>'+
  pair(select('gf','Kelompok',{'':'Semua',...Object.fromEntries(catalog.map(g=>[g.id,g.name]))},gf),select('pf','Prioritas',{'':'Semua',...colors},pf))+'</div><div id="result" class="screen">'+filtered()+'</div>';
 }
 function render(){
  if(typeof accessReady!=='undefined'&&accessReady){
-
   syncAppearance();
  }
  tick();root.classList.toggle('dark',cfg.theme==='dark'||cfg.theme==='system'&&matchMedia('(prefers-color-scheme:dark)').matches);
  root.style.fontSize=cfg.scale+'px';root.classList.toggle('compact',!!cfg.compact);navBar();
  if(tab==='library'){app.innerHTML=libraryView();paintBatch();return}
- const subtitle=tab==='week'?'Tujuh hari ke depan':tab==='all'?'Akun, riwayat & preferensi':fmt(NOW,{weekday:'long',day:'numeric',month:'long',year:'numeric'});
- const head='<div class="intro"><div class="headingPart">'+(tab==='home'?welcomeLine():'<p class="meta">'+subtitle+'</p>')+'<h1>'+(tab==='home'?'Hari ini':tab==='all'?'Profil':titles[tab])+'</h1></div>'+
+ const subtitle=tab==='week'?'7 hari ke depan':tab==='all'?'':fmt(NOW,{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+ const head='<div class="intro"><div class="headingPart">'+(tab==='home'?welcomeLine():(subtitle?'<p class="meta">'+subtitle+'</p>':''))+'<h1>'+(tab==='home'?'Hari ini':tab==='all'?'Profil':titles[tab])+'</h1></div>'+
  (tab==='home'?'<div class="headTools">'+btn(cfg.focus?'Fokus aktif':'Fokus','focus','chip','aria-pressed="'+!!cfg.focus+'"')+btn(ic('Adjust')+'Atur','arrange','chip manageDesk','aria-label="Atur beranda"')+'</div>':tab==='calendar'?btn('Hari ini','calendar','link'):tab==='all'?'':btn('Statistik','stats','link'))+'</div>';
  app.innerHTML=head+(tab==='home'?home():'<div class="screen">'+(tab==='calendar'?calendarView():tab==='all'?(typeof profileSettingsPage==='function'?profileSettingsPage():allView()):listByDay(active().filter(t=>dateOf(t.due.slice(0,10))<dateOf(TODAY)+7*D)))+'</div>');
 }
 function stats(fromData=false){
  const items=tasks.filter(t=>!t.cancel&&t.due&&t.due.slice(0,10)>=day(NOW-6*D)&&t.due.slice(0,10)<=TODAY);
  const done=items.filter(t=>t.done),late=items.filter(overdue),delays=items.reduce((n,t)=>n+t.history.filter(x=>x.text.includes('Ditunda')).length,0);
- openSheet((fromData?backTitle('Statistik','prefMenu','data'):sheetTitle('Statistik'))+hint('Agenda dengan tenggat dalam tujuh hari terakhir, termasuk hari ini.')+
+ openSheet((fromData?backTitle('Statistik','prefMenu','data'):sheetTitle('Statistik'))+
  '<div class="quietbox"><h2>'+done.length+' dari '+items.length+' selesai</h2>'+bar(done.length,items.length)+'</div>'+
- '<p>'+late.length+' terlambat · '+delays+' kali ditunda</p>'+[...new Set(items.map(groupText))].map(g=>'<div class="between"><b>'+safe(g)+'</b><span>'+done.filter(t=>groupText(t)===g).length+' / '+items.filter(t=>groupText(t)===g).length+'</span></div>').join(''));
+ '<p>'+late.length+' terlambat · '+delays+' ditunda</p>'+[...new Set(items.map(groupText))].map(g=>'<div class="between"><b>'+safe(g)+'</b><span>'+done.filter(t=>groupText(t)===g).length+' / '+items.filter(t=>groupText(t)===g).length+'</span></div>').join(''));
 }

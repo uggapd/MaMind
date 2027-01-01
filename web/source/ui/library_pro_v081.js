@@ -1,29 +1,11 @@
-/* ==========================================================================
-   MaMind v0.8.1 — Library Drive-Pro Engine & Profil/Pengaturan + Riwayat
-   Mencakup:
-   - Marquee / Drag-Select blok banyak file dengan kursor (bebas centang)
-   - Klik kanan (Context Menu) 1 file/folder & blok massal
-   - Shortcut Keyboard: Ctrl+C, Ctrl+X, Ctrl+V (indikator Cut redup),
-     Ctrl+A, F2 (rename), Delete (Sampah), Space (Quick Preview), Esc
-   - Fitur Google Drive A-F:
-     A. Drag & Drop upload dari laptop ke folder aktif + seret ke folder
-     B. Toggle Tampilan Grid / Daftar (List Table) + Urutkan (Terbaru/Nama/Ukuran)
-     C. Breadcrumb interaktif + Pratinjau Cepat (Spasi)
-     D. Filter Berbintang (Starred) & Terbaru (Recent)
-     E. Menu "Tautkan ke Agenda" & "Buat Agenda dari Berkas Ini"
-     F. Filter cepat tipe file (PDF, Dokumen, Gambar, Presentasi)
-   - Halaman penuh "Profil & Pengaturan" (menggantikan tab "Semua agenda")
-     + Riwayat & Arsip Agenda dipindahkan ke dalam Pengaturan.
-   ========================================================================== */
-
-let mmLibViewMode = fetchLocal('mm_lib_view', 'list') || 'list'; // 'list' | 'grid'
-let mmLibSortMode = fetchLocal('mm_lib_sort', 'newest') || 'newest'; // 'newest' | 'name' | 'size'
-let mmLibTypeFilter = 'all'; // 'all' | 'pdf' | 'doc' | 'img' | 'ppt'
+/* MaMind v1.0.1 — Library Drive-Pro Engine & Profil/Pengaturan Ringkas */
+let mmLibViewMode = fetchLocal('mm_lib_view', 'list') || 'list';
+let mmLibSortMode = fetchLocal('mm_lib_sort', 'newest') || 'newest';
+let mmLibTypeFilter = 'all';
 let mmHistQuery = '';
 let mmHistMode = 'done';
 let mmHistGroup = '';
 
-// Extra icons for Library Drive-Pro & Profile/Settings
 Object.assign(icons, {
   Person: '<circle cx="12" cy="8" r="4"/><path d="M4 21v-1a8 7 0 0 1 16 0v1"/>',
   GridView: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
@@ -37,9 +19,6 @@ Object.assign(icons, {
   HistoryClock: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>'
 });
 
-// --------------------------------------------------------------------------
-// 1. FILE TYPE CLASSIFICATION & SORTING HELPERS (Features B, D, F)
-// --------------------------------------------------------------------------
 function mmFileCategory(f) {
   const ext = (f.name && f.name.includes('.') ? f.name.split('.').pop() : '').toLowerCase();
   const mime = (f.type || '').toLowerCase();
@@ -73,7 +52,7 @@ function mmToggleStarDoc(id) {
   f.starred = !f.starred;
   if (persist()) {
     render();
-    notify(f.starred ? '"' + f.name + '" ditandai Berbintang.' : 'Bintang dihapus dari "' + f.name + '".');
+    notify(f.starred ? 'Ditandai berbintang.' : 'Bintang dihapus.');
   }
 }
 
@@ -88,9 +67,6 @@ function mmFormatModified(f) {
   return f.device || deviceName;
 }
 
-// --------------------------------------------------------------------------
-// 2. ENHANCED LIBRARY VIEW, TOOLBAR, BREADCRUMB, LIST/GRID RENDERING
-// --------------------------------------------------------------------------
 function mmLibRowEnhanced(f) {
   const able = !isDisconnected();
   const isStar = !!f.starred;
@@ -100,16 +76,15 @@ function mmLibRowEnhanced(f) {
       '<div class="mm-file-card-top">' +
         '<span class="mm-file-card-ico">' + fileIcon(f) + '</span>' +
         '<div class="mm-file-card-acts">' +
-          '<button type="button" class="mm-star-btn' + (isStar ? ' is-star' : '') + '" data-act="mmToggleStar" data-val="' + safe(f.id) + '" aria-label="Bintangi ' + safe(f.name) + '" title="Beri / hapus bintang">' + ic(isStar ? 'StarFilled' : 'StarOutline') + '</button>' +
-          btn(ic('More'), 'fileOptions', 'iconbtn dots', valAttr(f.id) + ' aria-label="Opsi ' + safe(f.name) + '"') +
+          '<button type="button" class="mm-star-btn' + (isStar ? ' is-star' : '') + '" data-act="mmToggleStar" data-val="' + safe(f.id) + '" aria-label="Bintangi">' + ic(isStar ? 'StarFilled' : 'StarOutline') + '</button>' +
+          btn(ic('More'), 'fileOptions', 'iconbtn dots', valAttr(f.id) + ' aria-label="Opsi"') +
         '</div>' +
       '</div>' +
       btn('<strong class="mm-file-card-name">' + safe(f.name) + '</strong><small class="mm-file-card-meta">' + safe(folderName) + ' · ' + safe(formatSize(f.size || 0)) + '</small>', 'readDoc', 'docButton mm-file-card-btn', valAttr(f.id)) +
     '</div>';
   }
-  // Drive-style List View Row
   return '<div class="docRow movable mm-list-row" ' + (able ? 'data-file-key="' + safe(f.id) + '"' : '') + '>' +
-    (able ? miniIcon('Grip', 'Seret ' + f.name, 'moveDoc', f.id, 'docGrip') : '') +
+    (able ? miniIcon('Grip', 'Seret', 'moveDoc', f.id, 'docGrip') : '') +
     btn(
       fileIcon(f) +
       '<span class="grow mm-list-name"><strong>' + safe(f.name) + '</strong><small class="mm-list-mob-meta">' + safe(fileInfo(f)) + '</small></span>' +
@@ -118,12 +93,12 @@ function mmLibRowEnhanced(f) {
       '<span class="mm-col-mod">' + safe(mmFormatModified(f)) + '</span>',
       'readDoc', 'docButton mm-list-btn', valAttr(f.id)
     ) +
-    '<button type="button" class="mm-star-btn' + (isStar ? ' is-star' : '') + '" data-act="mmToggleStar" data-val="' + safe(f.id) + '" aria-label="Bintangi ' + safe(f.name) + '" title="Beri / hapus bintang">' + ic(isStar ? 'StarFilled' : 'StarOutline') + '</button>' +
-    btn(ic('More'), 'fileOptions', 'iconbtn dots', valAttr(f.id) + ' aria-label="Opsi ' + safe(f.name) + '"') +
+    '<button type="button" class="mm-star-btn' + (isStar ? ' is-star' : '') + '" data-act="mmToggleStar" data-val="' + safe(f.id) + '" aria-label="Bintangi">' + ic(isStar ? 'StarFilled' : 'StarOutline') + '</button>' +
+    btn(ic('More'), 'fileOptions', 'iconbtn dots', valAttr(f.id) + ' aria-label="Opsi"') +
   '</div>';
 }
 
-function mmRenderFileCollection(files, emptyMsg = 'Belum ada berkas di sini. Tarik & jatuhkan berkas dari laptop ke sini atau klik Unggah.') {
+function mmRenderFileCollection(files, emptyMsg = 'Belum ada berkas.') {
   const sorted = mmSortFiles(mmFilterByType(files));
   if (!sorted.length) {
     return '<div class="mm-empty-drop">' + ic('Upload') + '<p>' + safe(emptyMsg) + '</p></div>';
@@ -137,7 +112,7 @@ function mmRenderFileCollection(files, emptyMsg = 'Belum ada berkas di sini. Tar
 
 function mmLibToolbarHtml() {
   const types = [
-    ['all', 'Semua tipe'],
+    ['all', 'Semua'],
     ['pdf', 'PDF'],
     ['doc', 'Dokumen'],
     ['img', 'Gambar'],
@@ -150,27 +125,26 @@ function mmLibToolbarHtml() {
     '</div>' +
     '<div class="mm-lib-controls">' +
       '<select id="mmLibSortSel" class="mm-sort-select" aria-label="Urutkan berkas">' +
-        Object.entries(sortLabels).map(([k, v]) => '<option value="' + k + '"' + (mmLibSortMode === k ? ' selected' : '') + '>Urut: ' + v + '</option>').join('') +
+        Object.entries(sortLabels).map(([k, v]) => '<option value="' + k + '"' + (mmLibSortMode === k ? ' selected' : '') + '>' + v + '</option>').join('') +
       '</select>' +
       '<div class="mm-view-toggle" role="group" aria-label="Mode tampilan">' +
-        btn(ic('ListView'), 'mmLibView', 'mm-vt-btn' + (mmLibViewMode === 'list' ? ' on' : ''), 'data-val="list" title="Tampilan Daftar"') +
-        btn(ic('GridView'), 'mmLibView', 'mm-vt-btn' + (mmLibViewMode === 'grid' ? ' on' : ''), 'data-val="grid" title="Tampilan Grid"') +
+        btn(ic('ListView'), 'mmLibView', 'mm-vt-btn' + (mmLibViewMode === 'list' ? ' on' : ''), 'data-val="list" title="Daftar"') +
+        btn(ic('GridView'), 'mmLibView', 'mm-vt-btn' + (mmLibViewMode === 'grid' ? ' on' : ''), 'data-val="grid" title="Grid"') +
       '</div>' +
     '</div>' +
   '</div>';
 }
 
-// Override libraryView & libraryContent cleanly for Drive-Pro features
 const _origLibraryView = typeof libraryView === 'function' ? libraryView : null;
 libraryView = function() {
   if (driveView) return cloudView();
   return '<div class="intro"><div><h1>Library</h1>' +
-    btn(ic(isDisconnected() ? 'Phone' : 'Cloud') + (nativeMode && cloudKey && !hosted ? ' Akun lama · ' : ' Lokal · ') + deviceName, 'account', 'cloudLink') +
+    btn(ic(isDisconnected() ? 'Phone' : 'Cloud') + (nativeMode && cloudKey && !hosted ? ' Akun lama · ' : ' ') + deviceName, 'account', 'cloudLink') +
     '</div>' +
     (isDisconnected() ? btn('Hubungkan', 'net', 'primary uploadBtn') : btn(ic('Upload') + ' Unggah', 'upload', 'primary uploadBtn')) +
     '</div>' +
     storageTabs() +
-    '<label class="searchDoc">' + ic('Search') + '<input id="libSearch" autocomplete="off" type="search" placeholder="Cari berkas, folder, atau kelompok" value="' + safe(libSearch) + '"></label>' +
+    '<label class="searchDoc">' + ic('Search') + '<input id="libSearch" autocomplete="off" type="search" placeholder="Cari berkas atau folder" value="' + safe(libSearch) + '"></label>' +
     (!isDisconnected() ? '<div class="shelfFilters">' +
       chip('Semua', 'shelf', 'home', libMode === 'home' || libMode === 'all') +
       chip('Berbintang', 'shelf', 'starred', libMode === 'starred') +
@@ -189,34 +163,34 @@ libraryContent = function() {
 
   if (libMode === 'offline' || isDisconnected()) {
     const local = allLib.filter(f => isPinned(f.id) && (!q || match(f.name + ' ' + pathOf(f.folder))));
-    return caption('Offline di ' + deviceName, '<small>' + local.length + ' berkas</small>') +
-      mmRenderFileCollection(local, q ? 'Berkas tidak ditemukan.' : 'Belum ada salinan offline.');
+    return caption('Offline', '<small>' + local.length + '</small>') +
+      mmRenderFileCollection(local, q ? 'Tidak ditemukan.' : 'Belum ada berkas offline.');
   }
   if (libMode === 'starred') {
     const stars = allLib.filter(f => f.starred && (!q || match(f.name + ' ' + pathOf(f.folder))));
-    return caption('Berbintang', '<small>' + stars.length + ' berkas</small>') +
-      mmRenderFileCollection(stars, 'Belum ada berkas berbintang. Klik ikon bintang atau klik kanan berkas untuk menandai.');
+    return caption('Berbintang', '<small>' + stars.length + '</small>') +
+      mmRenderFileCollection(stars, 'Belum ada berkas berbintang.');
   }
   if (libMode === 'recent') {
     const rec = recentFiles().filter(f => !q || match(f.name + ' ' + pathOf(f.folder)));
-    return caption('Terbaru dibuka', '<small>' + rec.length + ' berkas</small>') +
-      mmRenderFileCollection(rec, 'Belum ada berkas yang baru dibuka.');
+    return caption('Terbaru', '<small>' + rec.length + '</small>') +
+      mmRenderFileCollection(rec, 'Belum ada berkas terbaru.');
   }
   if (q) {
     const found = allLib.filter(f => match(f.name + ' ' + pathOf(f.folder)));
     const fMatched = folders().filter(f => match(f.name));
     return caption('Hasil pencarian', subButton('Bersihkan', 'folder', '')) +
       (fMatched.length ? '<div class="folderGrid">' + fMatched.map(folderCard).join('') + '</div>' : '') +
-      mmRenderFileCollection(found, 'Tidak ada berkas yang cocok.');
+      mmRenderFileCollection(found, 'Tidak ditemukan.');
   }
 
   const crumb = libFolder ? crumbPath() : '<div class="path"><span class="mm-crumb-root">' + ic('Library') + ' Library</span></div>';
   const nested = folders().filter(x => x.parent === libFolder);
   const folderSection = caption(libFolder ? 'Subfolder' : 'Folder', subButton(ic('Plus') + ' Folder', 'newFolder', '')) +
-    (nested.length ? '<div class="folderGrid">' + nested.map(folderCard).join('') + '</div>' : hint('Belum ada subfolder di sini.'));
+    (nested.length ? '<div class="folderGrid">' + nested.map(folderCard).join('') + '</div>' : (libFolder ? '' : hint('Belum ada folder.')));
 
   const docs = libFolder ? allLib.filter(f => f.folder === libFolder) : allLib;
-  const filesSection = caption(libFolder ? 'Berkas di ' + (folder(libFolder)?.name || 'folder') : 'Semua berkas (' + docs.length + ')', '') +
+  const filesSection = caption(libFolder ? (folder(libFolder)?.name || 'Berkas') : 'Semua berkas (' + docs.length + ')', '') +
     mmRenderFileCollection(docs);
 
   return crumb +
@@ -226,7 +200,6 @@ libraryContent = function() {
     '</div>';
 };
 
-// Patch paintBatch so Cut items appear visually dimmed & batchBar shows crisp Desktop hints
 const _origPaintBatch = typeof paintBatch === 'function' ? paintBatch : null;
 if (_origPaintBatch) {
   paintBatch = function() {
@@ -238,14 +211,11 @@ if (_origPaintBatch) {
     const bar = $('batchBar');
     if (bar && !pickedKeys.size && !batchSelecting && !batchClip) {
       const hintEl = bar.querySelector('small');
-      if (hintEl) hintEl.textContent = 'Seret kursor untuk blok banyak berkas, klik kanan untuk opsi, atau jatuhkan berkas dari laptop.';
+      if (hintEl) hintEl.textContent = '';
     }
   };
 }
 
-// --------------------------------------------------------------------------
-// 3. MARQUEE / DRAG-SELECT MULTI-FILE WITH CURSOR (Feature #1)
-// --------------------------------------------------------------------------
 let mmMarqueeJustFinished = false;
 (function setupMarqueeSelect() {
   let active = false, started = false, sx = 0, sy = 0, additive = false, basePicked = new Set();
@@ -259,8 +229,6 @@ let mmMarqueeJustFinished = false;
     if (e.button !== 0 || !batchActive() || moving) return;
     if (e.target.closest('button,a,input,select,textarea,label,.dots,.docGrip,.mm-star-btn,#mm-ctx-menu,#batchBar,.gdTabs,.shelfFilters,.mm-lib-toolbar,.searchDoc,.top,.nav')) return;
     if (!e.target.closest('#libContent,#gdRows,.main')) return;
-
-    // If user clicked directly on a [data-batch] item, let drag-to-folder or click handle it
     if (e.target.closest('[data-batch]')) return;
 
     active = true;
@@ -321,9 +289,6 @@ let mmMarqueeJustFinished = false;
   document.addEventListener('pointercancel', finishMarquee);
 })();
 
-// --------------------------------------------------------------------------
-// 4. FLOATING RIGHT-CLICK CONTEXT MENU (Single & Multi-Block) (Feature #2 & E)
-// --------------------------------------------------------------------------
 function mmCloseCtxMenu() {
   const m = $('mm-ctx-menu');
   if (m) m.remove();
@@ -339,10 +304,10 @@ function mmSafeRenameFile(id) {
   const f = doc(id);
   if (!f) return;
   openSheet(
-    sheetTitle('Ubah nama berkas') +
+    sheetTitle('Ubah nama') +
     '<form id="mmRenForm" class="stack">' +
       input('mmRenInput', 'Nama berkas', f.name, 'text', 'required maxlength="140"') +
-      submit('Simpan nama') +
+      submit('Simpan') +
     '</form>'
   );
   $('mmRenForm').onsubmit = e => {
@@ -350,23 +315,23 @@ function mmSafeRenameFile(id) {
     const next = val('mmRenInput').trim();
     if (!next) return notify('Isi nama berkas.');
     f.name = next;
-    if (persist()) { closeSheet(); render(); notify('Nama berkas diperbarui.'); }
+    if (persist()) { closeSheet(); render(); notify('Nama diperbarui.'); }
   };
 }
 
 function mmOpenBulkMoveSheet(keys) {
-  const targets = { '': 'Library (Utama)', ...Object.fromEntries(folders().map(f => [f.id, pathOf(f.id)])) };
+  const targets = { '': 'Library', ...Object.fromEntries(folders().map(f => [f.id, pathOf(f.id)])) };
   openSheet(
     sheetTitle('Pindahkan ' + keys.length + ' item') +
     select('mmBulkMoveDest', 'Folder tujuan', targets, libFolder) +
-    btn('Pindahkan sekarang', 'mmConfirmBulkMove', 'primary')
+    btn('Pindahkan', 'mmConfirmBulkMove', 'primary')
   );
   sheet.dataset.bulkKeys = JSON.stringify(keys);
 }
 
 function mmDeleteBatchItems(keys) {
   if (driveView) {
-    return notify('Untuk menghapus item di Drive, buka menu titik tiga pada item tersebut.');
+    return notify('Gunakan menu titik tiga untuk menghapus di Drive.');
   }
   const fileIds = keys.filter(k => k[0] === 'f').map(k => k.slice(1));
   const dirIds = keys.filter(k => k[0] === 'd').map(k => k.slice(1));
@@ -378,8 +343,8 @@ function mmDeleteBatchItems(keys) {
   }
   openSheet(
     sheetTitle('Hapus ' + keys.length + ' item?') +
-    hint('Berkas lokal akan dipindahkan ke Sampah (dapat dipulihkan 30 hari). Folder yang dihapus akan memindahkan isinya ke folder induk.') +
-    btn('Pindahkan ke Sampah', 'mmConfirmBulkDelete', 'primary') +
+    hint('Dipindahkan ke Sampah (30 hari).') +
+    btn('Hapus ke Sampah', 'mmConfirmBulkDelete', 'primary') +
     btn('Batal', 'close', 'link')
   );
   sheet.dataset.bulkKeys = JSON.stringify(keys);
@@ -411,22 +376,22 @@ document.addEventListener('contextmenu', e => {
     if (isMulti) {
       const localFiles = !driveView ? sel.filter(x => x[0] === 'f').map(x => x.slice(1)) : [];
       items = [
-        { header: sel.length + ' item dipilih' },
-        { icon: 'Copy', label: 'Salin ' + sel.length + ' item', kbd: 'Ctrl+C', fn: () => batchTake(false) },
-        { icon: 'Scissors', label: 'Potong ' + sel.length + ' item', kbd: 'Ctrl+X', fn: () => batchTake(true) },
-        ...(!driveView ? [{ icon: 'Folder', label: 'Pindahkan ke folder…', fn: () => mmOpenBulkMoveSheet(sel) }] : []),
+        { header: sel.length + ' dipilih' },
+        { icon: 'Copy', label: 'Salin', kbd: 'Ctrl+C', fn: () => batchTake(false) },
+        { icon: 'Scissors', label: 'Potong', kbd: 'Ctrl+X', fn: () => batchTake(true) },
+        ...(!driveView ? [{ icon: 'Folder', label: 'Pindahkan…', fn: () => mmOpenBulkMoveSheet(sel) }] : []),
         ...(localFiles.length ? [
           { sep: true },
-          { icon: 'StarOutline', label: 'Beri bintang (' + localFiles.length + ' berkas)', fn: () => {
+          { icon: 'StarOutline', label: 'Bintangi (' + localFiles.length + ')', fn: () => {
             localFiles.forEach(id => { const f = doc(id); if (f) f.starred = true; });
-            if (persist()) { clearPicked(); render(); notify(localFiles.length + ' berkas ditandai Berbintang.'); }
+            if (persist()) { clearPicked(); render(); notify(localFiles.length + ' berkas berbintang.'); }
           }},
-          { icon: 'Download', label: 'Unduh ' + localFiles.length + ' berkas', fn: async () => {
+          { icon: 'Download', label: 'Unduh (' + localFiles.length + ')', fn: async () => {
             for (const id of localFiles) await downloadDoc(id);
           }}
         ] : []),
         { sep: true },
-        { icon: 'BoxBin', label: 'Hapus ' + sel.length + ' item', kbd: 'Del', danger: true, fn: () => mmDeleteBatchItems(sel) }
+        { icon: 'BoxBin', label: 'Hapus', kbd: 'Del', danger: true, fn: () => mmDeleteBatchItems(sel) }
       ];
     } else {
       const k0 = sel[0];
@@ -436,16 +401,16 @@ document.addEventListener('contextmenu', e => {
         const f = driveView ? gdBy(id) : folder(id);
         items = [
           { header: f?.name || 'Folder' },
-          { icon: 'Folder', label: 'Buka folder', fn: () => driveView ? gdGo(id) : goFolder(id) },
+          { icon: 'Folder', label: 'Buka', fn: () => driveView ? gdGo(id) : goFolder(id) },
           { sep: true },
           { icon: 'Copy', label: 'Salin', kbd: 'Ctrl+C', fn: () => batchTake(false) },
           { icon: 'Scissors', label: 'Potong', kbd: 'Ctrl+X', fn: () => batchTake(true) },
           ...(!driveView ? [
-            { icon: 'Pencil', label: 'Ganti nama & warna', kbd: 'F2', fn: () => deskActions.localEdit(id) },
-            { icon: 'Folder', label: 'Pindahkan folder', fn: () => deskActions.localMove(id) },
+            { icon: 'Pencil', label: 'Ubah nama', kbd: 'F2', fn: () => deskActions.localEdit(id) },
+            { icon: 'Folder', label: 'Pindahkan', fn: () => deskActions.localMove(id) },
             { icon: 'Cloud', label: 'Salin ke Drive', fn: () => (deskActions.sendFolder ? deskActions.sendFolder(id) : libActions.sendFolder?.(id)) },
             { sep: true },
-            { icon: 'BoxBin', label: f?.isGroup ? 'Sembunyikan folder' : 'Hapus folder', kbd: 'Del', danger: true, fn: () => (deskActions.localDrop ? deskActions.localDrop(id) : removeFolder(id)) }
+            { icon: 'BoxBin', label: f?.isGroup ? 'Sembunyikan' : 'Hapus', kbd: 'Del', danger: true, fn: () => (deskActions.localDrop ? deskActions.localDrop(id) : removeFolder(id)) }
           ] : [])
         ];
       } else {
@@ -453,20 +418,20 @@ document.addEventListener('contextmenu', e => {
         items = [
           { header: f?.name || 'Berkas' },
           ...(!driveView ? [
-            { icon: 'Eye', label: 'Buka / Pratinjau', kbd: 'Spasi', fn: () => readDoc(id) },
-            { icon: f?.starred ? 'StarFilled' : 'StarOutline', label: f?.starred ? 'Hapus bintang' : 'Beri bintang', fn: () => mmToggleStarDoc(id) },
+            { icon: 'Eye', label: 'Buka', kbd: 'Spasi', fn: () => readDoc(id) },
+            { icon: f?.starred ? 'StarFilled' : 'StarOutline', label: f?.starred ? 'Hapus bintang' : 'Bintangi', fn: () => mmToggleStarDoc(id) },
             { sep: true },
             { icon: 'Paperclip', label: 'Tautkan ke agenda', fn: () => linkTask(id) },
-            { icon: 'CalendarDays', label: 'Buat agenda dari berkas ini', fn: () => (typeof scheduleStudy === 'function' ? scheduleStudy(id) : libActions.study?.(id)) },
+            { icon: 'CalendarDays', label: 'Buat agenda', fn: () => (typeof scheduleStudy === 'function' ? scheduleStudy(id) : libActions.study?.(id)) },
             { sep: true },
             { icon: 'Copy', label: 'Salin', kbd: 'Ctrl+C', fn: () => batchTake(false) },
             { icon: 'Scissors', label: 'Potong', kbd: 'Ctrl+X', fn: () => batchTake(true) },
-            { icon: 'Folder', label: 'Pindahkan ke folder…', fn: () => moveDoc(id) },
+            { icon: 'Folder', label: 'Pindahkan…', fn: () => moveDoc(id) },
             { icon: 'Pencil', label: 'Ganti nama', kbd: 'F2', fn: () => mmSafeRenameFile(id) },
             { sep: true },
             { icon: 'Cloud', label: 'Salin ke Drive', fn: () => (deskActions.sendFile ? deskActions.sendFile(id) : libActions.sendFile?.(id)) },
-            { icon: 'Download', label: 'Unduh ke perangkat', fn: () => downloadDoc(id) },
-            { icon: 'BoxBin', label: 'Hapus ke Sampah', kbd: 'Del', danger: true, fn: () => askDeleteFile(id) }
+            { icon: 'Download', label: 'Unduh', fn: () => downloadDoc(id) },
+            { icon: 'BoxBin', label: 'Hapus', kbd: 'Del', danger: true, fn: () => askDeleteFile(id) }
           ] : [
             { icon: 'Copy', label: 'Salin', kbd: 'Ctrl+C', fn: () => batchTake(false) },
             { icon: 'Scissors', label: 'Potong', kbd: 'Ctrl+X', fn: () => batchTake(true) }
@@ -475,14 +440,13 @@ document.addEventListener('contextmenu', e => {
       }
     }
   } else {
-    // Empty area right-click menu
     items = [
-      ...(batchClip ? [{ icon: 'Clipboard', label: 'Tempel ' + batchClip.keys.length + ' item', kbd: 'Ctrl+V', fn: () => deskActions.batchPaste() }, { sep: true }] : []),
-      { icon: 'Upload', label: 'Unggah berkas ke sini', fn: () => uploadPanel(false) },
-      { icon: 'Folder', label: 'Buat folder baru', fn: () => newFolder() },
+      ...(batchClip ? [{ icon: 'Clipboard', label: 'Tempel (' + batchClip.keys.length + ')', kbd: 'Ctrl+V', fn: () => deskActions.batchPaste() }, { sep: true }] : []),
+      { icon: 'Upload', label: 'Unggah berkas', fn: () => uploadPanel(false) },
+      { icon: 'Folder', label: 'Folder baru', fn: () => newFolder() },
       { sep: true },
       { icon: 'ListView', label: 'Pilih semua', kbd: 'Ctrl+A', fn: () => deskActions.batchAll() },
-      { icon: mmLibViewMode === 'grid' ? 'ListView' : 'GridView', label: mmLibViewMode === 'grid' ? 'Ganti ke tampilan Daftar' : 'Ganti ke tampilan Grid', fn: () => deskActions.mmLibView(mmLibViewMode === 'grid' ? 'list' : 'grid') }
+      { icon: mmLibViewMode === 'grid' ? 'ListView' : 'GridView', label: mmLibViewMode === 'grid' ? 'Tampilan Daftar' : 'Tampilan Grid', fn: () => deskActions.mmLibView(mmLibViewMode === 'grid' ? 'list' : 'grid') }
     ];
   }
 
@@ -515,15 +479,11 @@ document.addEventListener('contextmenu', e => {
   };
 });
 
-// --------------------------------------------------------------------------
-// 5. EXTRA KEYBOARD SHORTCUTS: F2, Delete, Space (Quick Preview), Esc (Feature #3 & C)
-// --------------------------------------------------------------------------
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && $('mm-ctx-menu')) {
     mmCloseCtxMenu();
     return;
   }
-  // Space to close quick preview if already open
   if (e.key === ' ' && dlg.open && $('pdfSheet') && !e.target.closest('input,textarea,select,button')) {
     e.preventDefault();
     closeSheet();
@@ -540,17 +500,12 @@ document.addEventListener('keydown', e => {
     e.preventDefault();
     mmDeleteBatchItems([...pickedKeys]);
   } else if (e.key === ' ' && pickedKeys.size === 1 && !driveView) {
+    e.preventDefault();
     const k = [...pickedKeys][0];
-    if (k[0] === 'f') {
-      e.preventDefault();
-      readDoc(k.slice(1));
-    }
+    if (k[0] === 'f') readDoc(k.slice(1));
   }
 });
 
-// --------------------------------------------------------------------------
-// 6. DRAG & DROP UPLOAD DIRECTLY FROM LAPTOP INTO CURRENT FOLDER (Feature A)
-// --------------------------------------------------------------------------
 (function setupDesktopFileDrop() {
   let depth = 0, overlay = null;
 
@@ -571,8 +526,8 @@ document.addEventListener('keydown', e => {
       overlay = document.createElement('div');
       overlay.id = 'mm-drop-zone';
       overlay.innerHTML = '<div class="mm-drop-box">' + ic('Upload') +
-        '<h3>Jatuhkan berkas untuk mengunggah</h3>' +
-        '<p>Akan disimpan langsung ke <b>' + safe(destName) + '</b> (maks. 64 MB/berkas)</p></div>';
+        '<h3>Jatuhkan berkas</h3>' +
+        '<p>Simpan ke <b>' + safe(destName) + '</b></p></div>';
       document.body.appendChild(overlay);
     }
   });
@@ -593,11 +548,10 @@ document.addEventListener('keydown', e => {
     if (driveView) {
       uploadPanel(false);
       chooseFiles(dropped);
-      notify('Klik "Unggah ke Drive Saya" untuk mengirim berkas.');
       return;
     }
     if (dropped.some(f => !f.size || f.size > 64 * 1024 * 1024)) {
-      return notify('Pilih berkas berisi data, maksimal 64 MB per berkas.');
+      return notify('Maksimal 64 MB per berkas.');
     }
     try {
       const nowTs = Date.now();
@@ -619,19 +573,16 @@ document.addEventListener('keydown', e => {
       }
       if (persist()) {
         render();
-        notify(list.length + ' berkas berhasil diunggah ke ' + (folder(libFolder)?.name || 'Library') + '.');
+        notify(list.length + ' berkas diunggah.');
       } else {
         await discardBytes(list.map(x => x.id));
       }
     } catch {
-      notify('Gagal mengunggah berkas. Periksa ruang penyimpanan browser.');
+      notify('Gagal mengunggah berkas.');
     }
   });
 })();
 
-// --------------------------------------------------------------------------
-// 7. PROFIL & PENGATURAN PAGE + RIWAYAT AGENDA DI DALAM PENGATURAN (Revisi #5)
-// --------------------------------------------------------------------------
 function mmRenderHistoryList() {
   const q = mmHistQuery.trim().toLowerCase();
   const list = tasks.filter(t => {
@@ -656,15 +607,15 @@ function openAgendaHistorySheet(initialMode = 'done') {
     ['every', 'Semua']
   ];
   openSheet(
-    managerHeading('Riwayat & arsip agenda', 'close') +
+    managerHeading('Riwayat agenda', 'close') +
     '<div class="stack tight">' +
-      '<input id="mmHistSearch" class="field" type="search" placeholder="Cari judul, catatan, lokasi…" value="' + safe(mmHistQuery) + '">' +
+      '<input id="mmHistSearch" class="field" type="search" placeholder="Cari agenda…" value="' + safe(mmHistQuery) + '">' +
       '<div class="chips">' + tabs.map(([k, l]) => chip(l, 'mmHistTab', k, k === mmHistMode)).join('') + '</div>' +
       '<div class="between">' +
         '<select id="mmHistGroupSel" class="field" style="flex:1">' +
           choices({ '': 'Semua kelompok', ...Object.fromEntries(catalog.map(g => [g.id, g.name])) }, mmHistGroup) +
         '</select>' +
-        btn('Statistik 7 hari', 'stats', 'mm-pill-btn') +
+        btn('Statistik', 'stats', 'mm-pill-btn') +
       '</div>' +
     '</div>' +
     '<div id="mmHistBody" class="stack" style="margin-top:12px">' + mmRenderHistoryList() + '</div>'
@@ -681,6 +632,7 @@ function profileSettingsPage() {
   const doneCount = tasks.filter(t => t.done).length;
   const alarmCount = typeof mmLoadAlarms === 'function' ? mmLoadAlarms().filter(a => a.enabled).length : 0;
   const accentLabel = Object.keys(accents).find(k => accents[k] === readAccent()) || readAccent().toUpperCase();
+  const sholatCity = typeof mmSholatCfg === 'function' ? mmSholatCfg().city : '';
 
   return '<div class="mm-profile-page">' +
     '<section class="card mm-profile-hero">' +
@@ -688,48 +640,47 @@ function profileSettingsPage() {
         '<span class="mm-avatar-lg">' + safe(initials) + '</span>' +
         '<div class="grow">' +
           '<h2>' + safe(name) + '</h2>' +
-          '<p class="hint" style="margin:2px 0 0">' + (hosted ? 'Akun Google · Sinkronisasi aktif' : 'Profil Lokal · ' + deviceName) + '</p>' +
+          '<p class="hint" style="margin:2px 0 0">' + (hosted ? 'Akun Google' : 'Mode Lokal · ' + deviceName) + '</p>' +
         '</div>' +
       '</div>' +
       '<div class="mm-head-actions">' +
-        btn(ic('Pencil') + ' Ubah nama', 'renameMe', 'mm-pill-btn') +
-        btn(ic('Cloud') + ' Akun & perangkat', 'account', 'mm-pill-btn active') +
+        btn(ic('Pencil') + ' Nama', 'renameMe', 'mm-pill-btn') +
+        btn(ic('Cloud') + ' Akun', 'account', 'mm-pill-btn active') +
       '</div>' +
     '</section>' +
 
     '<div class="mm-stat-strip">' +
-      btn('<b>' + activeCount + '</b><span>Agenda aktif</span>', 'mmOpenHistory', 'mm-stat-tile', 'data-val="active"') +
-      btn('<b>' + doneCount + '</b><span>Riwayat selesai</span>', 'mmOpenHistory', 'mm-stat-tile', 'data-val="done"') +
-      btn('<b>' + alarmCount + '</b><span>Alarm aktif</span>', 'home', 'mm-stat-tile') +
+      btn('<b>' + activeCount + '</b><span>Aktif</span>', 'mmOpenHistory', 'mm-stat-tile', 'data-val="active"') +
+      btn('<b>' + doneCount + '</b><span>Selesai</span>', 'mmOpenHistory', 'mm-stat-tile', 'data-val="done"') +
+      btn('<b>' + alarmCount + '</b><span>Alarm</span>', 'home', 'mm-stat-tile') +
     '</div>' +
 
     '<section class="card">' +
       '<div class="sectionhead"><h2>Riwayat & Statistik</h2></div>' +
       '<div class="menu">' +
-        menuRow('HistoryClock', 'Riwayat & arsip agenda', 'Agenda selesai (' + doneCount + '), batal, dan pencarian riwayat', 'mmOpenHistory', 'done') +
-        menuRow('ListLines', 'Statistik 7 hari terakhir', 'Ringkasan progres penyelesaian per kelompok', 'stats') +
+        menuRow('HistoryClock', 'Riwayat & arsip', doneCount + ' selesai', 'mmOpenHistory', 'done') +
+        menuRow('ListLines', 'Statistik', '', 'stats') +
       '</div>' +
     '</section>' +
 
     '<section class="card">' +
-      '<div class="sectionhead"><h2>Pengaturan MaMind</h2></div>' +
+      '<div class="sectionhead"><h2>Pengaturan</h2></div>' +
       '<div class="menu settingsMenu">' +
-        menuRow('Palette', 'Warna & tampilan', accentLabel + ' · Tema terang/gelap & ukuran teks', 'palettePanel') +
-        menuRow('Adjust', 'Atur beranda', 'Susun urutan atau sembunyikan kartu beranda', 'arrange') +
-        menuRow('MoonStar', 'Sholat 5 Waktu', 'Kota Kemenag RI, GPS, pra-adzan & suara adzan', 'mmSholatSettings') +
-        menuRow('Music', 'Nada dering & suara', '20 nada bawaan MaMind & unggah audio perangkat', 'mmToneStudio') +
-        menuRow('AlarmClock', 'Alarm & pengingat', 'Profil pengingat, tunda alarm, fokus & jam tenang', 'prefMenu', 'alarms') +
-        menuRow('Layers', 'Kelompok & agenda', 'Kelola kelompok, ikon Soft Tinted & pintasan waktu', 'prefMenu', 'agenda') +
-        menuRow('Stopwatch', 'Timer belajar', 'Hitung mundur dan sesi Pomodoro', 'openClock') +
-        menuRow('Bell', 'Izin browser & uji layar', 'Notifikasi, mikrofon, audio, uji notif 40dp & layar alarm', 'permissions') +
-        menuRow('BriefcaseBusiness', 'Data & cadangan', 'Ekspor/impor cadangan & sinkronisasi perangkat', 'prefMenu', 'data') +
+        menuRow('Palette', 'Warna & tampilan', accentLabel, 'palettePanel') +
+        menuRow('Adjust', 'Atur beranda', '', 'arrange') +
+        menuRow('MoonStar', 'Sholat 5 Waktu', sholatCity, 'mmSholatSettings') +
+        menuRow('Music', 'Nada dering & suara', '', 'mmToneStudio') +
+        menuRow('AlarmClock', 'Alarm & pengingat', '', 'prefMenu', 'alarms') +
+        menuRow('Layers', 'Kelompok & agenda', '', 'prefMenu', 'agenda') +
+        menuRow('Stopwatch', 'Timer belajar', '', 'openClock') +
+        menuRow('Bell', nativeMode ? 'Izin & uji alarm' : 'Izin & uji layar', '', 'permissions') +
+        menuRow('BriefcaseBusiness', 'Data & cadangan', '', 'prefMenu', 'data') +
       '</div>' +
-      '<p class="version" style="margin-top:14px">' + btn('Tentang MaMind v0.8.1', 'about', 'link') + '</p>' +
+      '<p class="version" style="margin-top:14px">' + btn('MaMind v1.0', 'about', 'link') + '</p>' +
     '</section>' +
   '</div>';
 }
 
-// Listen for sort dropdown change inside Library
 document.addEventListener('change', e => {
   if (e.target?.id === 'mmLibSortSel') {
     mmLibSortMode = e.target.value;
@@ -738,7 +689,6 @@ document.addEventListener('change', e => {
   }
 });
 
-// Register all new actions in deskActions
 Object.assign(deskActions, {
   mmToggleStar: mmToggleStarDoc,
   mmLibView: mode => {
@@ -774,7 +724,7 @@ Object.assign(deskActions, {
     if (persist()) {
       clearPicked();
       render();
-      notify(keys.length + ' item dipindahkan ke Sampah.');
+      notify(keys.length + ' item dihapus.');
     }
   }
 });

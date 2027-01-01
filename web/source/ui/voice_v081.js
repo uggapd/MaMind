@@ -1,4 +1,4 @@
-/* MaMind v0.8.1 — Smart Voice v2.1 (Clean Calm UI, Natural Parser, Smart Future Guard & Compact Time Pills) */
+/* MaMind v1.0.1 — Smart Voice v2.1 (Dropdown Kategori, Native Speech Fallback, Clean UI) */
 const MM_GROUP_KEYWORDS = {
   akademik: [
     'kerpok', 'kerkom', 'tubes', 'praktikum', 'kuis', 'ujian', 'uts', 'uas', 'nugas', 'kuliah',
@@ -189,13 +189,13 @@ function mmExtractRelativeAndNatural(text) {
       const origY = yNum;
       const candidate = Math.floor(curY / 10) * 10 + (yNum % 10);
       yNum = candidate >= curY ? candidate : curY + 1;
-      guardNote = 'Tahun dikoreksi otomatis (' + origY + ' → ' + yNum + ')';
+      guardNote = 'Tahun: ' + origY + ' → ' + yNum;
     }
     const dt = new Date(yNum, mNum - 1, dNum);
     const todayMid = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     if (dt < todayMid) {
       dt.setFullYear(dt.getFullYear() + 1);
-      if (!guardNote) guardNote = 'Tanggal sudah lewat, digeser ke ' + dt.getFullYear();
+      if (!guardNote) guardNote = 'Digeser ke ' + dt.getFullYear();
     }
     relDate = mmFormatIsoDate(dt);
     work = work.replace(mExp[0], ' ');
@@ -216,19 +216,18 @@ function mmApplyFutureGuard(isoDate, existingNote = '') {
   if (targetY < curY) {
     const candidate = Math.floor(curY / 10) * 10 + (targetY % 10);
     targetY = candidate >= curY ? candidate : curY;
-    note = note || ('Tahun dikoreksi otomatis (' + y + ' → ' + targetY + ')');
+    note = note || ('Tahun: ' + y + ' → ' + targetY);
   }
   const dt = new Date(targetY, m - 1, d);
   if (dt < todayMid) {
     dt.setFullYear(dt.getFullYear() + 1);
-    note = note || ('Tanggal sudah lewat, digeser ke ' + dt.getFullYear());
+    note = note || ('Digeser ke ' + dt.getFullYear());
   }
   return { date: mmFormatIsoDate(dt), guardNote: note };
 }
 
 function mmCleanSpokenTitle(rawTitle, intent, original) {
   let title = String(rawTitle || '').trim();
-  // Strip natural conversational Indonesian prefixes (e.g. "aku ada", "saya mau", "tolong ingetin aku")
   const leadRe = /^(?:(?:tolong|coba)\s+)?(?:(?:ingetin|ingatkan|bangunin|bangunkan|catat(?:kan)?|jadwalkan|pasang(?:kan)?\s+alarm|setel\s+alarm|buat(?:kan)?\s+(?:agenda|alarm|jadwal)|tambah(?:kan)?\s+(?:agenda|alarm|jadwal))\s*(?:aku|saya|gw|gue|dong)?\s*(?:buat|untuk|kalau|kalo)?\s*|(?:(?:aku|saya|gw|gue|kita)\s+(?:ada|mau|bakal|akan|punya|harus|perlu)\s+)|(?:ada\s+))+/i;
   let prev = '';
   while (title !== prev) {
@@ -240,7 +239,7 @@ function mmCleanSpokenTitle(rawTitle, intent, original) {
     .replace(/^[\s,.:;-]+|[\s,.:;-]+$/g, '')
     .replace(/\s+/g, ' ')
     .trim();
-  if (!title) title = intent === 'alarm' ? (/\bbangun/i.test(original) ? 'Bangun tidur' : 'Alarm MaMind') : 'Agenda Baru';
+  if (!title) title = intent === 'alarm' ? (/\bbangun/i.test(original) ? 'Bangun tidur' : 'Alarm') : 'Agenda Baru';
   return title.charAt(0).toLocaleUpperCase('id') + title.slice(1);
 }
 
@@ -402,7 +401,8 @@ function mmAnalyzeSmartVoice(raw, forcedMode = 'auto') {
 }
 
 function mmCommitVoiceResult(res, { isPopup = false } = {}) {
-  if (navigator.vibrate) try { navigator.vibrate(14); } catch {}
+  if (typeof mmHaptic === 'function') mmHaptic('tick');
+  else if (navigator.vibrate) try { navigator.vibrate(14); } catch {}
   if (res.intent === 'todo') {
     const addedIds = [];
     for (const item of res.items) {
@@ -417,7 +417,7 @@ function mmCommitVoiceResult(res, { isPopup = false } = {}) {
     if (persist()) {
       render();
       if (hosted) scheduleSync(0);
-      undoNotice(res.items.length + ' item To-Do disimpan.', () => {
+      undoNotice(res.items.length + ' To-Do disimpan.', () => {
         db.todos = db.todos.filter(t => !addedIds.includes(t.id));
         persist(); render();
       });
@@ -425,7 +425,7 @@ function mmCommitVoiceResult(res, { isPopup = false } = {}) {
   } else if (res.intent === 'alarm') {
     const a = mmAddAlarm({ time: res.time || '06:00', date: res.routine ? '' : (res.date || ''), label: res.title, routine: res.routine, days: res.days, enabled: true });
     render();
-    undoNotice('Alarm ' + a.time.replace(':', '.') + ' (' + a.label + ') dipasang.', () => {
+    undoNotice('Alarm ' + a.time.replace(':', '.') + ' dipasang.', () => {
       mmRemoveAlarm(a.id); render();
     });
   } else {
@@ -450,7 +450,7 @@ function mmCommitVoiceResult(res, { isPopup = false } = {}) {
       extra: {},
       files: [],
       urls: [],
-      history: [{ text: 'Dibuat via Smart Voice' + (isAllDay ? ' (Sepanjang hari)' : ''), when: new Date(wallClock()).toISOString().slice(0, 16) }],
+      history: [{ text: 'Smart Voice', when: new Date(wallClock()).toISOString().slice(0, 16) }],
       done: false,
       cancel: false,
       scheduledAt: Date.now()
@@ -459,8 +459,7 @@ function mmCommitVoiceResult(res, { isPopup = false } = {}) {
     if (persist()) {
       render();
       if (hosted) scheduleSync(0);
-      const dueLabel = isAllDay ? (sdate(res.date || TODAY) + ' · Sepanjang hari') : shortDue(t);
-      undoNotice('Agenda "' + t.title + '" disimpan · ' + dueLabel, () => {
+      undoNotice('Agenda "' + t.title + '" disimpan.', () => {
         db.tasks = tasks = tasks.filter(x => x.id !== t.id);
         persist(); render();
       });
@@ -491,14 +490,14 @@ function mmOpenSmartVoice({ mode = 'auto', autoStart = true, isPopup = false } =
       '<div class="between">' +
         '<div>' +
           '<h3 id="mmVoiceTitle">' + safe(modeLabels[currentMode] || 'Smart Voice') + '</h3>' +
-          '<p class="hint" id="mmVoiceHint" style="margin:2px 0 0">Ketuk mikrofon lalu bicara, atau ketik langsung.</p>' +
+          '<p class="hint" id="mmVoiceHint" style="margin:2px 0 0">Ketuk mikrofon atau ketik.</p>' +
         '</div>' +
         '<button type="button" class="close" id="mmVoiceClose" aria-label="Tutup">' + ic('X') + '</button>' +
       '</div>' +
       '<div class="mm-voice-orb-wrap mm-sv-orb-compact">' +
         '<button type="button" class="mm-voice-orb" id="mmVoiceOrb" aria-label="Mulai bicara">' + ic('Mic') + '</button>' +
       '</div>' +
-      '<textarea class="mm-voice-input mm-sv-quote-input" id="mmVoiceText" rows="2" placeholder="Mis. 3 minggu lagi ujian fisika / Bangunin jam setengah 6 besok"></textarea>' +
+      '<textarea class="mm-voice-input mm-sv-quote-input" id="mmVoiceText" rows="2" placeholder="Mis. Rapat besok jam 9 / Bangun jam 5"></textarea>' +
       '<div class="mm-voice-preview mm-sv-preview-clean" id="mmVoicePreview" hidden></div>' +
       '<div class="mm-sv-footer-clean" id="mmVoiceFooterRow">' +
         '<button type="button" class="mm-sv-ghost-btn" id="mmVoiceRetry" hidden>' + ic('Mic') + ' Ulangi</button>' +
@@ -516,6 +515,19 @@ function mmOpenSmartVoice({ mode = 'auto', autoStart = true, isPopup = false } =
   const editBtn = $('mmVoiceEdit');
   const saveBtn = $('mmVoiceSave');
 
+  // Bridge for Android native speech recognizer (Device.speak)
+  window._mmVoiceReceive = (words, msg) => {
+    listening = false;
+    orb.classList.remove('listening');
+    if (words) {
+      txtEl.value = String(words).trim();
+      hintEl.textContent = '';
+      renderPreview();
+    } else if (msg) {
+      hintEl.textContent = msg;
+    }
+  };
+
   function openManualEditor(res) {
     overlay.remove();
     if (res.intent === 'alarm') {
@@ -531,13 +543,13 @@ function mmOpenSmartVoice({ mode = 'auto', autoStart = true, isPopup = false } =
       draft.place = res.place || '';
       draft.notes = res.notes || '';
       draft.priority = res.priority || 'normal';
-      formMsg = res.time ? 'Sesuaikan detail agenda lalu simpan.' : 'Pilih jam atau biarkan Sepanjang hari.';
+      formMsg = '';
       form();
     }
   }
 
   function commitNow() {
-    if (!txtEl.value.trim()) return notify('Ucapkan atau ketik perintah terlebih dahulu.');
+    if (!txtEl.value.trim()) return notify('Ucapkan atau ketik perintah.');
     const res = lastParsed || mmAnalyzeSmartVoice(txtEl.value.trim(), currentMode);
     if (res.intent === 'alarm' && !res.time) {
       openManualEditor(res);
@@ -570,7 +582,7 @@ function mmOpenSmartVoice({ mode = 'auto', autoStart = true, isPopup = false } =
       saveBtn.disabled = false;
 
       const typeSelectHtml =
-        '<select class="mm-sv-type-select" id="mmSvTypeSelect" aria-label="Jenis jadwal">' +
+        '<select class="mm-sv-type-select" id="mmSvTypeSelect" aria-label="Jenis">' +
           '<option value="agenda"' + (res.intent === 'agenda' ? ' selected' : '') + '>Agenda</option>' +
           '<option value="alarm"' + (res.intent === 'alarm' ? ' selected' : '') + '>Alarm</option>' +
           '<option value="todo"' + (res.intent === 'todo' ? ' selected' : '') + '>To-Do</option>' +
@@ -591,8 +603,8 @@ function mmOpenSmartVoice({ mode = 'auto', autoStart = true, isPopup = false } =
             ).join('') +
           '</div>';
       } else if (res.intent === 'alarm') {
-        const subMeta = res.routine ? 'Rutin' : 'Sekali pakai';
-        const timeStr = res.time ? res.time.replace(':', '.') : 'Jam belum disebut';
+        const subMeta = res.routine ? 'Rutin' : 'Sekali';
+        const timeStr = res.time ? res.time.replace(':', '.') : 'Pilih jam';
         const dateStr = !res.routine && res.date ? ' · ' + sdate(res.date) : '';
         previewEl.innerHTML =
           '<div class="mm-sv-meta-row">' + typeSelectHtml + '<span class="mm-sv-meta-sub">· ' + safe(subMeta) + '</span></div>' +
@@ -600,16 +612,23 @@ function mmOpenSmartVoice({ mode = 'auto', autoStart = true, isPopup = false } =
           '<div class="mm-sv-main-title">' + safe(res.title) + '</div>' +
           '<div class="mm-sv-main-time">' + safe(timeStr + dateStr) + '</div>';
       } else {
-        const gname = groupBy(res.groupId)?.name || 'Umum';
-        const prioTag = res.priority === 'high' ? ' · Penting' : '';
+        const groupsList = typeof visible === 'function' ? visible(catalog) : [];
+        const groupSelectHtml =
+          '<select class="mm-sv-group-select" id="mmSvGroupSelect" aria-label="Kategori agenda">' +
+            '<option value=""' + (!res.groupId ? ' selected' : '') + '>Umum</option>' +
+            groupsList.map(g =>
+              '<option value="' + safe(g.id) + '"' + (res.groupId === g.id ? ' selected' : '') + '>' + safe(g.name) + '</option>'
+            ).join('') +
+          '</select>';
+        const prioTag = res.priority === 'high' ? '<span class="mm-sv-meta-sub">· Penting</span>' : '';
         const timeText = res.time ? res.time.replace(':', '.') : 'Sepanjang hari';
         const locText = res.place ? ' · ' + res.place : '';
         const needsTimePills = !res.time || !!res._showTimePills;
         const pillsHtml = needsTimePills
           ? '<div class="mm-sv-time-pills mm-sv-pills-1row">' +
-              '<button type="button" class="mm-sv-pill' + (res.time === '07:00' && !res.allDay ? ' active' : '') + '" data-pick-time="07:00" title="07.00">Pagi</button>' +
-              '<button type="button" class="mm-sv-pill' + (res.time === '13:00' ? ' active' : '') + '" data-pick-time="13:00" title="13.00">Siang</button>' +
-              '<button type="button" class="mm-sv-pill' + (res.time === '19:00' ? ' active' : '') + '" data-pick-time="19:00" title="19.00">Malam</button>' +
+              '<button type="button" class="mm-sv-pill' + (res.time === '07:00' && !res.allDay ? ' active' : '') + '" data-pick-time="07:00">Pagi</button>' +
+              '<button type="button" class="mm-sv-pill' + (res.time === '13:00' ? ' active' : '') + '" data-pick-time="13:00">Siang</button>' +
+              '<button type="button" class="mm-sv-pill' + (res.time === '19:00' ? ' active' : '') + '" data-pick-time="19:00">Malam</button>' +
               '<button type="button" class="mm-sv-pill" data-pick-manual="1">Atur jam</button>' +
             '</div>' +
             '<div class="mm-sv-manual-wrap" id="mmSvManualWrap" hidden>' +
@@ -618,7 +637,7 @@ function mmOpenSmartVoice({ mode = 'auto', autoStart = true, isPopup = false } =
           : '';
 
         previewEl.innerHTML =
-          '<div class="mm-sv-meta-row">' + typeSelectHtml + '<span class="mm-sv-meta-sub">· ' + safe(gname + prioTag) + '</span></div>' +
+          '<div class="mm-sv-meta-row">' + typeSelectHtml + '<span class="mm-sv-meta-sub">·</span>' + groupSelectHtml + prioTag + '</div>' +
           guardHtml +
           '<div class="mm-sv-main-title">' + safe(res.title) + '</div>' +
           '<div class="mm-sv-main-time">' + safe(sdate(res.date) + ' · ' + timeText + locText) + '</div>' +
@@ -634,9 +653,18 @@ function mmOpenSmartVoice({ mode = 'auto', autoStart = true, isPopup = false } =
         };
       }
 
+      const groupSel = $('mmSvGroupSelect');
+      if (groupSel) {
+        groupSel.onchange = () => {
+          if (typeof mmHaptic === 'function') mmHaptic('tick');
+          res.groupId = groupSel.value;
+          lastParsed = res;
+        };
+      }
+
       previewEl.querySelectorAll('[data-pick-time]').forEach(b => {
         b.onclick = () => {
-          if (navigator.vibrate) try { navigator.vibrate(10); } catch {}
+          if (typeof mmHaptic === 'function') mmHaptic('tick');
           res.time = b.dataset.pickTime;
           res.allDay = false;
           res._showTimePills = true;
@@ -661,16 +689,22 @@ function mmOpenSmartVoice({ mode = 'auto', autoStart = true, isPopup = false } =
           }
         };
       }
-    } catch (err) { /* renderPreview_err_guard */
+    } catch (err) {
       console.error('Smart Voice error:', err);
-      hintEl.textContent = 'Terjadi kendala membaca kalimat: ' + (err?.message || err);
+      hintEl.textContent = 'Kendala membaca kalimat.';
     }
   }
 
   function startSpeech() {
+    const canNativeSpeak = typeof nativeMode !== 'undefined' && nativeMode && typeof Device !== 'undefined' && typeof Device.speak === 'function';
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) {
-      hintEl.textContent = 'Browser belum mendukung Speech API. Ketik perintah langsung di bawah.';
+      if (canNativeSpeak) {
+        hintEl.textContent = 'Mendengarkan…';
+        Device.speak();
+        return;
+      }
+      hintEl.textContent = 'Ketik langsung di bawah.';
       return;
     }
     try {
@@ -680,7 +714,7 @@ function mmOpenSmartVoice({ mode = 'auto', autoStart = true, isPopup = false } =
       recog.continuous = false;
       listening = true;
       orb.classList.add('listening');
-      hintEl.textContent = 'Mendengarkan… silakan bicara sekarang.';
+      hintEl.textContent = 'Mendengarkan…';
       recog.onresult = ev => {
         let transcript = '';
         for (let i = 0; i < ev.results.length; i++) transcript += ev.results[i][0].transcript;
@@ -688,19 +722,27 @@ function mmOpenSmartVoice({ mode = 'auto', autoStart = true, isPopup = false } =
         if (ev.results[ev.results.length - 1].isFinal) {
           listening = false;
           orb.classList.remove('listening');
-          hintEl.textContent = 'Periksa hasil di bawah lalu klik Simpan.';
+          hintEl.textContent = '';
           renderPreview();
         }
       };
       recog.onerror = () => {
         listening = false;
         orb.classList.remove('listening');
-        hintEl.textContent = 'Suara belum tertangkap. Ketuk mikrofon atau ketik manual.';
+        if (canNativeSpeak) {
+          Device.speak();
+          return;
+        }
+        hintEl.textContent = 'Ketuk mikrofon atau ketik.';
       };
       recog.onend = () => { listening = false; orb.classList.remove('listening'); };
       recog.start();
     } catch {
-      hintEl.textContent = 'Ketuk mikrofon untuk mulai bicara atau ketik manual.';
+      if (canNativeSpeak) {
+        Device.speak();
+        return;
+      }
+      hintEl.textContent = 'Ketuk mikrofon atau ketik.';
     }
   }
 
