@@ -67,8 +67,13 @@ function mmNormalizeCasualIndonesian(raw) {
   s = s.replace(/\bsebulan\s+lagi\b/gi, '1 bulan lagi');
   s = s.replace(/\bsehari\s+lagi\b/gi, '1 hari lagi');
   s = s.replace(/\bsejam\s+lagi\b/gi, '1 jam lagi');
+  s = s.replace(/\bsemenit\s+lagi\b/gi, '1 menit lagi');
+  s = s.replace(/\bsebentar\s+lagi\b/gi, '5 menit lagi');
+  s = s.replace(/\b(\d{1,2})\s+setengah\s+jam\s+lagi\b/gi, (_, h) => h + ' jam 30 menit lagi');
+  s = s.replace(/\bsatu\s+setengah\s+jam\s+lagi\b/gi, '1 jam 30 menit lagi');
   s = s.replace(/\bsetengah\s+jam\b/gi, '30 menit');
   s = s.replace(/\bseperempat\s+jam\b/gi, '15 menit');
+  s = s.replace(/\b(\d{1,3})\s*mnt\b/gi, '$1 menit');
   s = s.replace(/\bmalem\b/gi, 'malam');
   s = s.replace(/\bmalam minggu\b/gi, 'hari sabtu jam 20.00');
   s = s.replace(/\bmalam jum'?at\b/gi, 'hari kamis jam 20.00');
@@ -107,25 +112,36 @@ function mmParseClockToken(hRaw, mRaw, setengah, period, lastHour24) {
 }
 
 function mmExtractRelativeAndNatural(text) {
-  const now = new Date(typeof wallClock === 'function' ? wallClock() : Date.now());
+  // IMPORTANT: Use real local Date() — wallClock() in core.js is already UTC-shifted (+7h in WIB)!
+  const now = new Date();
   let work = text;
   let relDate = null;
   let relTime = null;
   let guardNote = '';
 
-  const mMin = /\b(\d{1,3})\s*menit\s+lagi\b/i.exec(work);
-  if (mMin) {
-    const dt = new Date(now.getTime() + Number(mMin[1]) * 60000);
+  const mHrMin = /\b(?:dalam\s+)?(\d{1,2})\s*jam\s+(\d{1,2})\s*menit(?:\s+lagi)?\b/i.exec(work);
+  if (mHrMin && (/\blagi\b/i.test(mHrMin[0]) || /\bdalam\b/i.test(mHrMin[0]))) {
+    const dt = new Date(now.getTime() + (Number(mHrMin[1]) * 60 + Number(mHrMin[2])) * 60000);
     relDate = mmFormatIsoDate(dt);
     relTime = mmFormatIsoTime(dt);
-    work = work.replace(mMin[0], ' ');
+    work = work.replace(mHrMin[0], ' ');
   } else {
-    const mHr = /\b(\d{1,2})\s*jam\s+lagi\b/i.exec(work);
-    if (mHr) {
-      const dt = new Date(now.getTime() + Number(mHr[1]) * 3600000);
+    const mMin = /\b(?:dalam\s+)?(\d{1,3})\s*menit\s+lagi\b|\bdalam\s+(\d{1,3})\s*menit\b/i.exec(work);
+    if (mMin) {
+      const mins = Number(mMin[1] || mMin[2]);
+      const dt = new Date(now.getTime() + mins * 60000);
       relDate = mmFormatIsoDate(dt);
       relTime = mmFormatIsoTime(dt);
-      work = work.replace(mHr[0], ' ');
+      work = work.replace(mMin[0], ' ');
+    } else {
+      const mHr = /\b(?:dalam\s+)?(\d{1,2})\s*jam\s+lagi\b|\bdalam\s+(\d{1,2})\s*jam\b/i.exec(work);
+      if (mHr) {
+        const hrs = Number(mHr[1] || mHr[2]);
+        const dt = new Date(now.getTime() + hrs * 3600000);
+        relDate = mmFormatIsoDate(dt);
+        relTime = mmFormatIsoTime(dt);
+        work = work.replace(mHr[0], ' ');
+      }
     }
   }
 
@@ -206,7 +222,7 @@ function mmExtractRelativeAndNatural(text) {
 
 function mmApplyFutureGuard(isoDate, existingNote = '') {
   if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return { date: isoDate, guardNote: existingNote };
-  const now = new Date(typeof wallClock === 'function' ? wallClock() : Date.now());
+  const now = new Date();
   const todayMid = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const [y, m, d] = isoDate.split('-').map(Number);
   let targetY = y;
@@ -228,7 +244,7 @@ function mmApplyFutureGuard(isoDate, existingNote = '') {
 
 function mmCleanSpokenTitle(rawTitle, intent, original) {
   let title = String(rawTitle || '').trim();
-  const leadRe = /^(?:(?:tolong|coba)\s+)?(?:(?:ingetin|ingatkan|bangunin|bangunkan|catat(?:kan)?|jadwalkan|pasang(?:kan)?\s+alarm|setel\s+alarm|buat(?:kan)?\s+(?:agenda|alarm|jadwal)|tambah(?:kan)?\s+(?:agenda|alarm|jadwal))\s*(?:aku|saya|gw|gue|dong)?\s*(?:buat|untuk|kalau|kalo)?\s*|(?:(?:aku|saya|gw|gue|kita)\s+(?:ada|mau|bakal|akan|punya|harus|perlu)\s+)|(?:ada\s+))+/i;
+  const leadRe = /^(?:(?:tolong|coba|nanti|entar|ntar|sebentar)\s+|(?:ingetin|ingatkan|bangunin|bangunkan|catat(?:kan)?|jadwalkan|pasang(?:kan)?\s+alarm|setel\s+alarm|buat(?:kan)?\s+(?:agenda|alarm|jadwal)|tambah(?:kan)?\s+(?:agenda|alarm|jadwal))\s+|(?:aku|saya|gw|gue|kita)\s+|(?:mau|ingin|pengen|pingin|bakal|akan|punya|harus|perlu|ada)\s+|(?:buat|untuk|kalau|kalo|dong|ya|nih|deh)\s+)+/i;
   let prev = '';
   while (title !== prev) {
     prev = title;
@@ -347,20 +363,21 @@ function mmAnalyzeSmartVoice(raw, forcedMode = 'auto') {
   const priority = /\b(?:wajib|penting|urgent|jangan sampai lupa|deadline|tenggat)\b/i.test(low) ? 'high' : 'normal';
 
   const isRoutine = /\b(?:tiap|setiap|rutin)\b/i.test(low);
-  const isShortCountdown = /\b(?:\d+|se|setengah|seperempat)\s*(?:menit|jam)\s+lagi\b/i.test(norm);
-  const isWakeOrNap = /\b(?:bangun(?:in|kan)?|power\s*nap|alarm|setel\s+alarm|pasang\s+alarm)\b/i.test(low);
+  const isWakeOrNap = /\b(?:bangun(?:in|kan)?|power\s*nap|tidur\s+siang|alarm|setel\s+alarm|pasang\s+alarm)\b/i.test(low);
+  const hasAgendaCue = isDeadline || /\b(?:ujian|uts|uas|kuis|kuliah|kelas|rapat|kumpul|praktikum|presentasi|tugas|tubes|lomba|sekolah|kampus|berangkat|keluar|main|ketemu|janji|meeting|acara|seminar|bimbingan|pesan|beli|bayar|kirim|daftar|belajar|nugas|kerpok|kerkom|agenda|jadwal|ada|mau)\b/i.test(low);
 
   let intent = forcedMode !== 'auto' ? forcedMode : 'agenda';
   if (forcedMode === 'auto') {
-    if (isWakeOrNap || (isShortCountdown && !isDeadline) || (isRoutine && !/\b(?:kuliah|rapat|tugas|deadline|ujian|kuis)\b/i.test(low))) {
+    if (isWakeOrNap || (isRoutine && !hasAgendaCue)) {
       intent = 'alarm';
     }
   }
 
   const parsed = mmSafeParseLine(workText);
-  const rawDate = nat.relDate || parsed.date || TODAY;
+  const localToday = mmFormatIsoDate(new Date());
+  const rawDate = nat.relDate || parsed.date || localToday;
   const guarded = mmApplyFutureGuard(rawDate, nat.guardNote);
-  let date = guarded.date || TODAY;
+  let date = guarded.date || localToday;
   let time = prayerTime ? prayerTime.hhmm : (nat.relTime || parsed.time || '');
 
   if (intent === 'agenda' && isDeadline && !time) {
@@ -442,7 +459,7 @@ function mmCommitVoiceResult(res, { isPopup = false } = {}) {
       allDay: isAllDay,
       profile: prof.id,
       rules: rules(prof),
-      alarm: prof.a.length > 0,
+      alarm: !isAllDay || prof.a.length > 0,
       priority: res.priority || 'normal',
       place: res.place || '',
       notes: res.notes || '',

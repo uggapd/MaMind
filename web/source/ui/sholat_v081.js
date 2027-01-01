@@ -33,7 +33,9 @@ function mmSyncNativeSchedules() {
     const payload = {
       alarms: typeof mmLoadAlarms === 'function' ? mmLoadAlarms() : [],
       sholat: typeof mmSholatCfg === 'function' ? mmSholatCfg() : {},
-      tones: typeof mmTonePrefs === 'function' ? mmTonePrefs() : {}
+      tones: typeof mmTonePrefs === 'function' ? mmTonePrefs() : {},
+      userName: typeof shownName === 'function' ? shownName() : '',
+      themeColor: typeof readAccent === 'function' ? readAccent() : '#246348'
     };
     window.MaMindNative.syncExtraSchedules(JSON.stringify(payload));
   } catch {}
