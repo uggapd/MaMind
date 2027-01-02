@@ -214,7 +214,26 @@ function openWebPermissionsHub() {
   );
 }
 
-// Wire v0.8.1 deskActions
+
+// To-Do List: default notifications ALWAYS ON + clean header (no Notif: On, no Pin, no filler text)
+try {
+  mmTodoNotifEnabled = () => true;
+} catch {}
+if (typeof toDoCard === 'function') {
+  const _origToDoCardV103 = toDoCard;
+  toDoCard = function() {
+    let html = _origToDoCardV103();
+    if (!html) return html;
+    // Remove Notif: On button & Pin button from To-Do header
+    html = html.replace(/<button[^>]*data-act="mmTodoNotifToggle"[^>]*>[\s\S]*?<\/button>/gi, '');
+    html = html.replace(/<button[^>]*data-act="[^"]*pin[^"]*"[^>]*>[\s\S]*?<\/button>/gi, '');
+    // Remove filler description text in To-Do card
+    html = html.replace(/<p[^>]*class="[^"]*(?:hint|empty)[^"]*"[^>]*>[^<]*(?:Catat hal|Notif|notifikasi)[^<]*<\/p>/gi, '');
+    return html;
+  };
+}
+
+// Wire v1.0.3 deskActions
 Object.assign(deskActions, {
   mmTodoVoice: () => mmOpenSmartVoice({ mode: 'todo', autoStart: true }),
   mmTodoNotifToggle: () => {
@@ -246,27 +265,48 @@ Object.assign(deskActions, {
     } catch { notify('Izin mikrofon ditolak.'); }
   },
   mmReqAudio: () => { mmUnlockAudio(); mmPlayTone(mmTonePrefs().notif, { category: 'notif' }); notify('Audio aktif.'); },
+  mmSetVib: level => {
+    if (typeof mmSaveVibrateStrength === 'function') mmSaveVibrateStrength(level);
+    if (typeof permissions === 'function' && $('permissions')) permissions();
+    else notify('Getaran: ' + ({ off: 'Mati', soft: 'Lembut', medium: 'Sedang', strong: 'Kuat' }[level] || level));
+  },
   mmTestNotif40: () => {
     closeSheet();
+    if (window.MaMindNative && typeof window.MaMindNative.testNotif === 'function') {
+      window.MaMindNative.testNotif();
+      return;
+    }
     mmShowHeadsUp({
       kind: 'agenda',
-      group: 'Kepanitiaan',
+      group: 'Akademik',
       urgency: 'urgent',
-      badge: '5 mnt',
-      title: 'Rapat Koordinasi',
+      badge: '5m',
+      title: 'Presentasi Tugas Besar',
       body: '5 menit lagi'
     });
   },
   mmTestScreenAlarm: () => {
     closeSheet();
-    mmOpenRingScreen({ kind: 'alarm', routine: true, clock: '05:00', title: 'Bangun Subuh', subtitle: 'Alarm Rutin' });
+    if (window.MaMindNative && typeof window.MaMindNative.testRing === 'function') {
+      window.MaMindNative.testRing('alarm');
+      return;
+    }
+    mmOpenRingScreen({ kind: 'alarm', routine: true, clock: '06:00', title: 'Bangun Pagi', subtitle: 'Alarm Rutin' });
   },
   mmTestScreenAgenda: () => {
     closeSheet();
-    mmOpenRingScreen({ kind: 'agenda', group: 'Akademik', clock: '13:30', title: 'Presentasi Tugas Besar', subtitle: 'Akademik · 5 menit lagi' });
+    if (window.MaMindNative && typeof window.MaMindNative.testRing === 'function') {
+      window.MaMindNative.testRing('agenda');
+      return;
+    }
+    mmOpenRingScreen({ kind: 'agenda', group: 'Akademik', clock: '13:30', title: 'Presentasi Tugas Besar', subtitle: 'Akademik · Tenggat sekarang' });
   },
   mmTestScreenSholat: () => {
     closeSheet();
+    if (window.MaMindNative && typeof window.MaMindNative.testRing === 'function') {
+      window.MaMindNative.testRing('sholat');
+      return;
+    }
     mmOpenRingScreen({ kind: 'sholat', sholatName: 'Maghrib', clock: '18:05', city: mmSholatCfg().city, title: 'Waktu Sholat Maghrib', subtitle: mmSholatCfg().city + ' · Kemenag RI' });
   },
   mmTestSmartVoice: () => { closeSheet(); mmOpenSmartVoice({ mode: 'auto', autoStart: false }); }

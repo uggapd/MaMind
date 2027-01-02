@@ -31,7 +31,7 @@ function hero(t){
    (phase === 'urgent' ? '<span class="mm-hero-radar"></span>' : '')+
    '<div class="text"><span class="tag">'+dot+ic('Clock3')+' '+remain(t)+'</span><h2>'+safe(t.title)+'</h2><p class="groupLine">'+badge(groupBy(t.group),true)+safe(groupText(t))+' · '+shortDue(t)+'</p><div class="heroAct">'+taskBtn(t,overdue(t)?'Atur ulang':'Lihat agenda',overdue(t)?'edit':'detail','mini'+urgentShim)+taskBtn(t,'Selesai','done','heroSecond')+'</div></div>'+
    '<div class="mm-hero-right"><div class="mm-peeking-cat">'+catFn(catMood)+'</div><div class="paper"><span>'+fmt(instant(t.due),{month:'short'}).toUpperCase()+'</span><b>'+Number(t.due.slice(8,10))+'</b></div></div>'+
-   '<div class="mm-decay-track"><div class="mm-decay-fill" style="width:'+pct+'%"></div></div></section>';
+   '</section>';
 }
 function permissionBanner(){
  const p=JSON.parse(Device.accessStatus());

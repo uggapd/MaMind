@@ -39,16 +39,41 @@ function prefMenu(key){
  openSheet(managerHeading(settingSections[key][0],'settings')+'<div class="menu">'+pages[key]()+'</div>');
 }
 function permissions(){
+ const vibCur=typeof mmVibrateStrength==='function'?mmVibrateStrength():'medium';
+ const vibLabels={off:'Mati',soft:'Lembut',medium:'Sedang',strong:'Kuat'};
+ const vibBlock='<hr class="divider"><span class="labels">Kekuatan getaran</span><div class="mm-vib-pills">'+
+  Object.entries(vibLabels).map(([k,lbl])=>btn(lbl,'mmSetVib','mm-vib-pill'+(vibCur===k?' on':''),'data-val="'+k+'"')).join('')+
+  '</div>';
+ const testHub='<hr class="divider"><span class="labels">Uji pengingat</span><div class="chips">'+
+  btn('Uji Alarm','mmTestScreenAlarm','mm-pill-btn active')+
+  btn('Uji Agenda','mmTestScreenAgenda','mm-pill-btn')+
+  btn('Uji Sholat','mmTestScreenSholat','mm-pill-btn')+
+  btn('Uji Notif','mmTestNotif40','mm-pill-btn')+
+  '</div>';
+
  if(!nativeMode){
   const enabled=window.Notification?.permission==='granted';
-  return openSheet(managerHeading('Notifikasi browser','settings')+
-   (enabled?hint('Notifikasi aktif.'):btn('Izinkan notifikasi','permission','secondary',valAttr('notifications')))+btn('Uji pengingat','testAlarm','primary'));
+  return openSheet(managerHeading('Izin & uji layar','settings')+
+   '<div id="permissions" class="stack">'+
+    '<div class="settingsRow"><b>Notifikasi</b>'+btn(enabled?'Aktif':'Izinkan','mmReqNotif','chip')+'</div>'+
+    '<div class="settingsRow"><b>Mikrofon</b>'+btn('Izinkan','mmReqMic','chip')+'</div>'+
+    '<div class="settingsRow"><b>Lokasi GPS</b>'+btn('Deteksi','mmSholatGPS','chip')+'</div>'+
+   '</div>'+vibBlock+testHub);
  }
  const p=JSON.parse(Device.accessStatus());
  function line(s,k){return '<div class="settingsRow"><b>'+s+'</b>'+btn(p[k]?'Aktif':'Aktifkan','permission','chip','data-val="'+k+'" '+(p[k]&&k!=='notifications'?'disabled':''))+'</div>'}
- openSheet(managerHeading('Izin & uji alarm','settings')+'<div id="permissions">'+line('Notifikasi','notifications')+line('Mikrofon','microphone')+line('Alarm tepat waktu','exact')+line('Layar penuh','full')+'</div>'+
- btn('Uji alarm (1 menit)','testAlarm','primary',p.exact&&p.notifications?'':'disabled')+
- (p.error?'<p class="warning">Periksa izin lalu buka ulang aplikasi.</p>':''));
+ openSheet(managerHeading('Izin & uji alarm','settings')+
+  '<div id="permissions">'+
+   line('Notifikasi','notifications')+
+   line('Mikrofon','microphone')+
+   line('Lokasi GPS','location')+
+   line('Alarm tepat waktu','exact')+
+   line('Layar penuh','full')+
+  '</div>'+
+  vibBlock+
+  testHub+
+  btn('Uji alarm terkunci (1 menit)','testAlarm','secondary',p.exact&&p.notifications?'':'disabled')+
+  (p.error?'<p class="warning">Periksa izin lalu buka ulang aplikasi.</p>':''));
 }
 function profileList(){
  openSheet((draft?.page==='alarm'?managerHeading('Profil pengingat','returnAlarm'):backTitle('Profil pengingat','prefMenu','alarms'))+

@@ -32,6 +32,21 @@ function mmToggleAlarm(id) {
   if (a) { a.enabled = !a.enabled; mmSaveAlarms(list); }
 }
 
+
+function mmVibrateStrength() {
+  return fetchLocal('mm_vib_strength', 'medium') || 'medium';
+}
+function mmSaveVibrateStrength(level) {
+  const valid = ['off', 'soft', 'medium', 'strong'].includes(level) ? level : 'medium';
+  writeLocal('mm_vib_strength', valid);
+  try {
+    if (window.MaMindNative && typeof window.MaMindNative.setVibrateStrength === 'function') {
+      window.MaMindNative.setVibrateStrength(valid);
+    }
+  } catch {}
+  if (typeof mmSyncNativeSchedules === 'function') mmSyncNativeSchedules();
+}
+
 /* Reconcile one-time alarms dismissed natively while APK was closed */
 setTimeout(() => {
   try {
@@ -55,10 +70,13 @@ function mmHaptic(type = 'tick') {
       window.MaMindNative.haptic(type);
       return;
     }
+    const vs = mmVibrateStrength();
+    if (vs === 'off') return;
+    const mul = vs === 'soft' ? 0.65 : (vs === 'strong' ? 1.45 : 1);
     if (navigator.vibrate) {
-      if (type === 'success') navigator.vibrate([30, 25, 48]);
-      else if (type === 'hit') navigator.vibrate(18);
-      else navigator.vibrate(10);
+      if (type === 'success') navigator.vibrate([Math.round(30*mul), 24, Math.round(48*mul)]);
+      else if (type === 'hit') navigator.vibrate(Math.round(18*mul));
+      else navigator.vibrate(Math.round(10*mul));
     }
   } catch {}
 }
@@ -116,6 +134,12 @@ const mmRingSfx = (() => {
   }
 
   function playDragStep(kind, stepIndex) {
+    try {
+      if (window.MaMindNative && typeof window.MaMindNative.playDragSfx === 'function') {
+        window.MaMindNative.playDragSfx(kind, stepIndex);
+        return;
+      }
+    } catch {}
     const ctx = getCtx();
     if (!ctx) return;
     const scale = kind === 'sholat' ? SHOLAT_NOTES : DEW_NOTES;
@@ -158,6 +182,12 @@ const mmRingSfx = (() => {
   }
 
   function playDone(kind) {
+    try {
+      if (window.MaMindNative && typeof window.MaMindNative.playDoneSfx === 'function') {
+        window.MaMindNative.playDoneSfx(kind);
+        return;
+      }
+    } catch {}
     const src = MP3_MAP[kind] || MP3_MAP.agenda;
     try {
       const a = audioPool[kind] ? audioPool[kind].cloneNode(true) : new Audio(src);
@@ -172,7 +202,7 @@ const mmRingSfx = (() => {
   }
 
   function duckActiveTone(level) {
-    const vol = Math.max(0.05, Math.min(1, level));
+    const vol = Math.max(0.03, Math.min(1, level));
     try {
       if (window.MaMindNative && typeof window.MaMindNative.duckAlarmTone === 'function') {
         window.MaMindNative.duckAlarmTone(vol);
@@ -211,21 +241,20 @@ function alarmCard() {
             '<div class="mm-alarm-sub">' + metaLine + '</div>' +
           '</button>' +
           '<div class="row">' +
-            btn('Uji', 'mmTestAlarmItem', 'mm-pill-btn', 'data-val="' + safe(a.id) + '"') +
             '<input class="switch" type="checkbox" role="switch" aria-label="Aktifkan alarm ' + safe(a.label) + '" data-mm-alarm-toggle="' + safe(a.id) + '" ' + (a.enabled ? 'checked' : '') + '>' +
           '</div>' +
         '</div>';
       }).join('') + '</div>'
-    : hint('Belum ada alarm.');
+    : '';
 
   return '<section class="card">' +
     '<div class="sectionhead"><h2>Alarm</h2>' +
       '<div class="mm-head-actions">' +
         btn(ic('Mic') + ' Suara', 'mmVoiceAlarm', 'mm-pill-btn') +
-        btn(ic('Plus') + ' Alarm', 'mmNewAlarm', 'mm-pill-btn active') +
       '</div>' +
     '</div>' +
     rowsHtml +
+    btn(ic('Plus') + ' Buat alarm', 'mmNewAlarm', 'mm-alarm-add-btn') +
   '</section>';
 }
 
@@ -420,7 +449,7 @@ function mmOpenRingScreen(opts = {}) {
     lastStep = 0;
     startX = e.clientX - currentX;
     knob.setPointerCapture(e.pointerId);
-    mmRingSfx.duckActiveTone(0.15);
+    mmRingSfx.duckActiveTone(0.04);
     mmRingSfx.playDragStep(kind, 0);
   });
 
@@ -472,7 +501,7 @@ function mmOpenRingScreen(opts = {}) {
       lastStep = -1;
       hitMax = false;
       knob.style.transform = 'translateX(0)';
-      fill.style.width = '66px';
+      fill.style.width = '74px';
       label.style.opacity = '1';
       mmRingSfx.duckActiveTone(1);
       if (happyShown) { happyShown = false; mascot.innerHTML = mmFullCatSVG(kind, false); }

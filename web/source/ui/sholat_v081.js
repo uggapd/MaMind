@@ -35,7 +35,8 @@ function mmSyncNativeSchedules() {
       sholat: typeof mmSholatCfg === 'function' ? mmSholatCfg() : {},
       tones: typeof mmTonePrefs === 'function' ? mmTonePrefs() : {},
       userName: typeof shownName === 'function' ? shownName() : '',
-      themeColor: typeof readAccent === 'function' ? readAccent() : '#246348'
+      themeColor: typeof readAccent === 'function' ? readAccent() : '#246348',
+      vibrateStrength: typeof mmVibrateStrength === 'function' ? mmVibrateStrength() : 'medium'
     };
     window.MaMindNative.syncExtraSchedules(JSON.stringify(payload));
   } catch {}
@@ -121,8 +122,8 @@ function sholatCard() {
   const cells = order.map(name => {
     const t = times[name];
     const isNext = next.name === name;
-    return '<button type="button" class="mm-sholat-cell' + (isNext ? ' is-next' : '') + '" data-act="mmPreviewSholat" data-val="' + name + '|' + t + '" title="Pratinjau ' + name + '">' +
-      '<span>' + name + '</span><b>' + t.replace(':', '.') + '</b></button>';
+    return '<div class="mm-sholat-cell is-static' + (isNext ? ' is-next' : '') + '">' +
+      '<span>' + name + '</span><b>' + t.replace(':', '.') + '</b></div>';
   }).join('');
   return '<section class="card">' +
     '<div class="sectionhead"><h2>Sholat 5 Waktu</h2>' +
