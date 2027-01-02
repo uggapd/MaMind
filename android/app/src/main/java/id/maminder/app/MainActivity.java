@@ -62,7 +62,9 @@ public class MainActivity extends Activity {
             finally{file.delete();pendingFile=null;exporting=false;}
         },"MaMindersExport").start();
     }
-    private static final int NOTIFS=21, VOICE=22;
+    private static final int NOTIFS=21, VOICE=22, LOC=23;
+    private GeolocationPermissions.Callback pendingGeoCb;
+    private String pendingGeoOrigin;
     private WebView web;
     private GoogleSession google;
     void detachProfile(){
@@ -101,7 +103,7 @@ public class MainActivity extends Activity {
         s.setAllowContentAccess(false);s.setDomStorageEnabled(true);s.setDatabaseEnabled(true);
         s.setAllowFileAccessFromFileURLs(false);s.setAllowUniversalAccessFromFileURLs(false);
         s.setJavaScriptCanOpenWindowsAutomatically(false);s.setCacheMode(WebSettings.LOAD_NO_CACHE);
-        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setMediaPlaybackRequiresUserGesture(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setMediaPlaybackRequiresUserGesture(false);s.setGeolocationEnabled(true);
         web.setWebChromeClient(new WebChromeClient(){
             @Override public boolean onShowFileChooser(WebView v,ValueCallback<Uri[]> cb,FileChooserParams fp){
                 if(!PAGE.equals(v.getUrl()))return false;
@@ -111,6 +113,13 @@ public class MainActivity extends Activity {
                 runOnUiThread(()->{
                     if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)request.grant(request.getResources());
                     else request.deny();
+                });
+            }
+            @Override public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback){
+                runOnUiThread(()->{
+                    if(locationPermission()){callback.invoke(origin,true,false);return;}
+                    pendingGeoCb=callback;pendingGeoOrigin=origin;
+                    requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},LOC);
                 });
             }
         });
@@ -196,6 +205,14 @@ public class MainActivity extends Activity {
                 startActivity(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,pkg));
             } else if(which.equals("full") && Build.VERSION.SDK_INT>=34){
                 startActivity(new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,pkg));
+            } else if(which.equals("location")){
+                if(locationPermission())return;
+                if(Planner.prefs(this).getBoolean("askedLoc",false)&&!shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_COARSE_LOCATION)){
+                    startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,pkg));
+                }else{
+                    Planner.prefs(this).edit().putBoolean("askedLoc",true).apply();
+                    requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},LOC);
+                }
             } else if(which.equals("microphone")){
                 if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)return;
                 if(Planner.prefs(this).getBoolean("askedMic",false)&&!shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)){
@@ -214,7 +231,9 @@ public class MainActivity extends Activity {
         }catch(ActivityNotFoundException e){message("Buka pengaturan aplikasi MaMind di HP.");}
     }
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] grants){
-        super.onRequestPermissionsResult(code,permissions,grants);if(code==34&&calendarPermission())js("window.calendarReady?.()");js("window.deviceRefresh?.()");
+        super.onRequestPermissionsResult(code,permissions,grants);
+        if(code==LOC&&pendingGeoCb!=null){pendingGeoCb.invoke(pendingGeoOrigin,locationPermission(),false);pendingGeoCb=null;pendingGeoOrigin=null;}
+        if(code==34&&calendarPermission())js("window.calendarReady?.()");js("window.deviceRefresh?.()");
     }
     private void dictate(){
         Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -296,6 +315,7 @@ public class MainActivity extends Activity {
             }startActivity(i);
         }catch(Exception e){message("Tidak dapat membuka berkas atau tautan.");}
     }
+    private boolean locationPermission(){return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED||checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED;}
     private boolean calendarPermission(){return checkSelfPermission(Manifest.permission.READ_CALENDAR)==PackageManager.PERMISSION_GRANTED&&checkSelfPermission(Manifest.permission.WRITE_CALENDAR)==PackageManager.PERMISSION_GRANTED;}
     private final class Bridge{
         @JavascriptInterface public String loginReport(){return google.loginReport();}
@@ -367,7 +387,7 @@ public class MainActivity extends Activity {
             catch(Exception e){runOnUiThread(()->message("Agenda gagal disimpan. Coba lagi."));return "";}
         }
         @JavascriptInterface public String accessStatus(){
-            try{return new JSONObject().put("microphone",checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED).put("notifications",Notices.allowed(MainActivity.this,Notices.RING)&&Notices.allowed(MainActivity.this,Notices.VISUAL))
+            try{return new JSONObject().put("microphone",checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED).put("location",locationPermission()).put("notifications",Notices.allowed(MainActivity.this,Notices.RING)&&Notices.allowed(MainActivity.this,Notices.VISUAL))
                 .put("board",true).put("error",Planner.prefs(MainActivity.this).getBoolean("planError",false)).put("exact",Planner.exact(MainActivity.this)).put("full",Notices.full(MainActivity.this)).toString();}
             catch(JSONException e){return "{}";}
         }
@@ -382,13 +402,11 @@ public class MainActivity extends Activity {
 
     private final class NativeBridge{
         @JavascriptInterface public void haptic(String type){
-            try{
-                Vibrator v=(Vibrator)getSystemService(Context.VIBRATOR_SERVICE);
-                if(v==null||!v.hasVibrator())return;
-                if("success".equals(type))v.vibrate(VibrationEffect.createWaveform(new long[]{0,30,25,48},-1));
-                else if("hit".equals(type))v.vibrate(VibrationEffect.createOneShot(18,VibrationEffect.DEFAULT_AMPLITUDE));
-                else v.vibrate(VibrationEffect.createOneShot(10,120));
-            }catch(Exception ignored){}
+            RingService.vibrateWithStrength(MainActivity.this,type);
+        }
+        @JavascriptInterface public void setVibrateStrength(String level){
+            ExtraScheduler.setVibrateStrength(MainActivity.this,level);
+            RingService.vibrateWithStrength(MainActivity.this,"preview");
         }
         @JavascriptInterface public void syncExtraSchedules(String json){
             ExtraScheduler.saveFromJs(MainActivity.this,json);
@@ -418,7 +436,7 @@ public class MainActivity extends Activity {
             });
         }
         @JavascriptInterface public void duckAlarmTone(float level){
-            final float vol=Math.max(0.05f,Math.min(1.0f,level));
+            final float vol=Math.max(0.03f,Math.min(1.0f,level));
             runOnUiThread(()->{
                 try{if(previewPlayer!=null&&previewPlayer.isPlaying())previewPlayer.setVolume(vol,vol);}
                 catch(Exception ignored){}
@@ -426,6 +444,18 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface public void stopAlarmTone(){
             runOnUiThread(MainActivity.this::releasePreviewPlayer);
+        }
+        @JavascriptInterface public void playDragSfx(String kind,int step){
+            RingService.playAlarmDragSfx(kind,step);
+        }
+        @JavascriptInterface public void playDoneSfx(String kind){
+            RingService.playAlarmDoneSfx(MainActivity.this,kind);
+        }
+        @JavascriptInterface public void testRing(String kind){
+            runOnUiThread(()->ExtraScheduler.triggerTestRing(MainActivity.this,kind));
+        }
+        @JavascriptInterface public void testNotif(){
+            runOnUiThread(()->ExtraScheduler.triggerTestNotif(MainActivity.this));
         }
     }
 }

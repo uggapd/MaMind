@@ -2,6 +2,7 @@ package id.maminder.app;
 
 import android.app.*;
 import android.content.*;
+import android.content.res.Configuration;
 import android.graphics.*;
 import android.media.AudioAttributes;
 import android.net.Uri;
@@ -71,6 +72,27 @@ final class Notices {
         } catch (Exception ignored) {}
     }
 
+    static boolean isDarkMode(Context c) {
+        int uiMode = c.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        return uiMode == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    static int blendColor(int base, int target, float ratio) {
+        float inv = 1f - ratio;
+        int r = Math.round(Color.red(base) * inv + Color.red(target) * ratio);
+        int g = Math.round(Color.green(base) * inv + Color.green(target) * ratio);
+        int b = Math.round(Color.blue(base) * inv + Color.blue(target) * ratio);
+        return Color.rgb(r, g, b);
+    }
+
+    static int adaptiveActionColor(Context c, int rawAccent) {
+        return isDarkMode(c) ? blendColor(rawAccent, Color.WHITE, 0.42f) : blendColor(rawAccent, Color.BLACK, 0.08f);
+    }
+
+    static int adaptiveDangerColor(Context c) {
+        return isDarkMode(c) ? 0xFFFF7A7A : 0xFFC62828;
+    }
+
     static boolean allowed(Context c,String channel) {
         channels(c);
         NotificationManager nm=c.getSystemService(NotificationManager.class);
@@ -103,30 +125,64 @@ final class Notices {
         return "Umum";
     }
 
+    /**
+     * Opsi C Dynamic LargeIcon — Optimized for BOTH Light Mode & Dark Mode:
+     * Solid adaptive-contrast rounded badge + top crisp glyph + LARGE readable bottom time band.
+     */
     static Bitmap makeBadgeIcon(Context c, String kind, int ringColor, String badgeText) {
-        final int sz = 160;
+        final int sz = 192;
+        final boolean dark = isDarkMode(c);
         Bitmap bmp = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888);
         Canvas cv = new Canvas(bmp);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
 
-        float pad = 10f;
-        float boxBottom = sz - 24f;
-        RectF card = new RectF(pad, pad, sz - pad, boxBottom);
-        float radius = 36f;
+        float pad = 6f;
+        RectF fullCard = new RectF(pad, pad, sz - pad, sz - pad);
+        float radius = 44f;
+
+        // 1. Base solid card surface (vibrant in light mode, rich luminous tint in dark mode)
+        int topBg = dark ? blendColor(ringColor, 0xFF1A2220, 0.48f) : blendColor(ringColor, Color.WHITE, 0.84f);
+        int borderCol = dark ? blendColor(ringColor, Color.WHITE, 0.28f) : ringColor;
+        int glyphCol = dark ? Color.WHITE : blendColor(ringColor, Color.BLACK, 0.12f);
 
         p.setStyle(Paint.Style.FILL);
-        p.setColor(Color.argb(46, Color.red(ringColor), Color.green(ringColor), Color.blue(ringColor)));
-        cv.drawRoundRect(card, radius, radius, p);
+        p.setColor(topBg);
+        cv.drawRoundRect(fullCard, radius, radius, p);
 
+        // 2. Large high-contrast bottom time band (occupies bottom 42% so "1j", "5m", "H-1", "Now" is crystal-clear!)
+        if (badgeText != null && !badgeText.isEmpty()) {
+            cv.save();
+            Path clip = new Path();
+            clip.addRoundRect(fullCard, radius, radius, Path.Direction.CW);
+            cv.clipPath(clip);
+
+            float bandTop = sz * 0.56f;
+            p.setColor(ringColor);
+            cv.drawRect(pad, bandTop, sz - pad, sz - pad, p);
+
+            Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
+            tp.setColor(Color.WHITE);
+            tp.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
+            tp.setTextSize(badgeText.length() >= 5 ? 36f : (badgeText.length() >= 4 ? 42f : 48f));
+            tp.setTextAlign(Paint.Align.CENTER);
+            Paint.FontMetrics fm = tp.getFontMetrics();
+            float bandCy = (bandTop + (sz - pad)) / 2f;
+            float ty = bandCy - (fm.ascent + fm.descent) / 2f;
+            cv.drawText(badgeText, sz / 2f, ty, tp);
+            cv.restore();
+        }
+
+        // 3. Crisp outer ring border (pops cleanly on both white & charcoal cards)
         p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(9f);
-        p.setColor(ringColor);
-        cv.drawRoundRect(card, radius, radius, p);
+        p.setStrokeWidth(8f);
+        p.setColor(borderCol);
+        cv.drawRoundRect(new RectF(pad + 4f, pad + 4f, sz - pad - 4f, sz - pad - 4f), radius - 4f, radius - 4f, p);
 
+        // 4. Clean centered glyph in upper area
         float cx = sz / 2f;
-        float cy = (pad + boxBottom) / 2f - 4f;
+        float cy = (badgeText != null && !badgeText.isEmpty()) ? (sz * 0.31f) : (sz * 0.50f);
         Paint gp = new Paint(Paint.ANTI_ALIAS_FLAG);
-        gp.setColor(ringColor);
+        gp.setColor(glyphCol);
         gp.setStyle(Paint.Style.STROKE);
         gp.setStrokeWidth(8.5f);
         gp.setStrokeCap(Paint.Cap.ROUND);
@@ -134,52 +190,30 @@ final class Notices {
 
         if ("sholat".equals(kind) || "sholat_pre".equals(kind)) {
             Path moon = new Path();
-            moon.addCircle(cx - 4f, cy, 26f, Path.Direction.CW);
+            moon.addCircle(cx - 4f, cy, 24f, Path.Direction.CW);
             Path cut = new Path();
-            cut.addCircle(cx + 12f, cy - 8f, 22f, Path.Direction.CW);
+            cut.addCircle(cx + 11f, cy - 7f, 20f, Path.Direction.CW);
             moon.op(cut, Path.Op.DIFFERENCE);
             gp.setStyle(Paint.Style.FILL);
             cv.drawPath(moon, gp);
-            cv.drawCircle(cx + 22f, cy - 16f, 5f, gp);
+            cv.drawCircle(cx + 21f, cy - 14f, 4.5f, gp);
         } else if ("alarm".equals(kind) || "test".equals(kind)) {
-            cv.drawCircle(cx, cy + 3f, 24f, gp);
-            cv.drawLine(cx, cy + 3f, cx, cy - 10f, gp);
-            cv.drawLine(cx, cy + 3f, cx + 10f, cy + 9f, gp);
-            cv.drawLine(cx - 24f, cy - 20f, cx - 13f, cy - 28f, gp);
-            cv.drawLine(cx + 24f, cy - 20f, cx + 13f, cy - 28f, gp);
+            cv.drawCircle(cx, cy + 2f, 22f, gp);
+            cv.drawLine(cx, cy + 2f, cx, cy - 9f, gp);
+            cv.drawLine(cx, cy + 2f, cx + 9f, cy + 8f, gp);
+            cv.drawLine(cx - 22f, cy - 18f, cx - 12f, cy - 25f, gp);
+            cv.drawLine(cx + 22f, cy - 18f, cx + 12f, cy - 25f, gp);
         } else {
             Path bell = new Path();
-            bell.moveTo(cx - 20f, cy + 14f);
-            bell.lineTo(cx - 17f, cy - 4f);
-            bell.arcTo(new RectF(cx - 17f, cy - 24f, cx + 17f, cy + 10f), 180, 180, false);
-            bell.lineTo(cx + 20f, cy + 14f);
+            bell.moveTo(cx - 19f, cy + 12f);
+            bell.lineTo(cx - 16f, cy - 4f);
+            bell.arcTo(new RectF(cx - 16f, cy - 22f, cx + 16f, cy + 10f), 180, 180, false);
+            bell.lineTo(cx + 19f, cy + 12f);
             bell.close();
             cv.drawPath(bell, gp);
-            cv.drawLine(cx - 24f, cy + 14f, cx + 24f, cy + 14f, gp);
+            cv.drawLine(cx - 23f, cy + 12f, cx + 23f, cy + 12f, gp);
             gp.setStyle(Paint.Style.FILL);
-            cv.drawCircle(cx, cy + 23f, 5.5f, gp);
-        }
-
-        if (badgeText != null && !badgeText.isEmpty()) {
-            Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
-            tp.setColor(Color.WHITE);
-            tp.setTypeface(Typeface.DEFAULT_BOLD);
-            tp.setTextSize(badgeText.length() > 4 ? 22f : 25f);
-            tp.setTextAlign(Paint.Align.CENTER);
-
-            float tw = tp.measureText(badgeText);
-            float bw = Math.max(46f, Math.min(sz - 12f, tw + 26f));
-            float bh = 36f;
-            RectF pill = new RectF(cx - bw / 2f, sz - bh - 2f, cx + bw / 2f, sz - 2f);
-
-            Paint bp = new Paint(Paint.ANTI_ALIAS_FLAG);
-            bp.setStyle(Paint.Style.FILL);
-            bp.setColor(ringColor);
-            cv.drawRoundRect(pill, bh / 2f, bh / 2f, bp);
-
-            Paint.FontMetrics fm = tp.getFontMetrics();
-            float ty = pill.centerY() - (fm.ascent + fm.descent) / 2f;
-            cv.drawText(badgeText, pill.centerX(), ty, tp);
+            cv.drawCircle(cx, cy + 21f, 5f, gp);
         }
         return bmp;
     }
@@ -210,14 +244,16 @@ final class Notices {
     static Notification.Action action(Context c,String label,String act,String id,String step,int accentColor) {
         boolean isPrimary="Selesai".equals(label)||"Matikan".equals(label)||"Sudah Sholat".equals(label)||"Siap, OTW Wudhu".equals(label);
         boolean isDanger="Batal".equals(label);
-        int col = isDanger ? 0xFFD64545 : (isPrimary ? accentColor : 0);
+        int col = isDanger ? adaptiveDangerColor(c) : (isPrimary ? adaptiveActionColor(c, accentColor) : 0);
         CharSequence lbl = (isPrimary || isDanger) ? styledLabel(label, isPrimary, col) : label;
         return new Notification.Action.Builder(null,lbl,Planner.operation(c,Planner.intent(c,act,id,step))).build();
     }
 
     static Notification.Action extraAction(Context c,String label,Intent it,int accentColor) {
         boolean isPrimary="Matikan".equals(label)||"Sudah Sholat".equals(label)||"Siap, OTW Wudhu".equals(label);
-        CharSequence lbl = isPrimary ? styledLabel(label, true, accentColor) : label;
+        boolean isDanger="Batal".equals(label);
+        int col = isDanger ? adaptiveDangerColor(c) : (isPrimary ? adaptiveActionColor(c, accentColor) : 0);
+        CharSequence lbl = (isPrimary || isDanger) ? styledLabel(label, isPrimary, col) : label;
         return new Notification.Action.Builder(null,lbl,Planner.operation(c,it)).build();
     }
 
@@ -237,6 +273,28 @@ final class Notices {
         return prefix+(step.equals("due")||step.equals("due_late")||step.equals("loop")||Plan.audible(t,step)&&!step.equals("aLater")||step.startsWith("v")||step.startsWith("d")?Plan.remaining(diff):Plan.what(step,t));
     }
 
+    static Notification makePreviewAgendaNotif(Context c, String id, String step) {
+        int themeCol = parseHexColor(ExtraScheduler.themeColor(c), 0xFF246348);
+        int ringColor = 0xFFE66A2C;
+        Bitmap largeIcon = makeBadgeIcon(c, "agenda", ringColor, "5m");
+        Intent dismissIt = new Intent(c, ReminderReceiver.class).setAction("dismiss_extra")
+            .setData(Planner.uri("dismiss_extra", id, step))
+            .putExtra("id", id).putExtra("step", step).putExtra("kind", "preview").putExtra("routine", true);
+
+        return base(c, VISUAL, ringColor)
+            .setSubText("Akademik")
+            .setContentTitle("Presentasi Tugas Besar")
+            .setContentText("5 menit lagi · " + LocalTime.now().plusMinutes(5).format(DateTimeFormatter.ofPattern("HH.mm", Locale.ROOT)))
+            .setLargeIcon(largeIcon)
+            .setCategory(Notification.CATEGORY_REMINDER)
+            .setAutoCancel(true)
+            .setContentIntent(Planner.show(c, ""))
+            .addAction(extraAction(c, "Batal", dismissIt, themeCol))
+            .addAction(extraAction(c, "Tunda", dismissIt, themeCol))
+            .addAction(extraAction(c, "Selesai", dismissIt, themeCol))
+            .build();
+    }
+
     static Notification make(Context c,String id,String step,boolean ringing){
         JSONObject t=Planner.task(c,id),cfg=Planner.config(c);
         int themeCol = parseHexColor(ExtraScheduler.themeColor(c), 0xFF246348);
@@ -251,9 +309,9 @@ final class Notices {
         int ringColor = themeCol;
         String badge = "Now";
         String subText = Planner.TEST.equals(id) ? "Uji Alarm" : gName;
-        String bodyText = due.isEmpty() ? "Uji bunyi dan getaran" : LocalDateTime.parse(due).format(DATE);
+        String timeLead = "";
+        String dateText = due.isEmpty() ? "Uji bunyi dan getaran" : LocalDateTime.parse(due).format(DATE);
         String place = t.optString("place", "");
-        if (!place.isEmpty()) bodyText += " · " + place;
 
         if (!due.isEmpty()) {
             long diffMs = Plan.at(t, "due", ZoneId.systemDefault()) - System.currentTimeMillis();
@@ -267,18 +325,22 @@ final class Notices {
             } else if (diffMin <= 1) {
                 ringColor = 0xFFC62828;
                 badge = "Now";
+                timeLead = "Sekarang · ";
             } else if (diffMin <= 360) {
                 ringColor = 0xFFE66A2C;
                 badge = diffMin < 60 ? (diffMin + "m") : (Math.round(diffMin / 60.0) + "j");
+                timeLead = (diffMin < 60 ? (diffMin + " menit lagi · ") : (Math.round(diffMin / 60.0) + " jam lagi · "));
             } else {
                 ringColor = themeCol;
                 long days = Math.max(1, Math.round(diffMin / 1440.0));
                 badge = "H-" + days;
+                timeLead = (days == 1 ? "Besok · " : (days + " hari lagi · "));
             }
         } else if (Planner.TEST.equals(id)) {
             badge = "Uji";
         }
 
+        String bodyText = timeLead + dateText + (place.isEmpty() ? "" : (" · " + place));
         Bitmap largeIcon = makeBadgeIcon(c, kind, ringColor, badge);
         Notification.Builder b=base(c,ringing?RING:VISUAL,ringColor)
           .setSubText(subText)
@@ -301,8 +363,7 @@ final class Notices {
             b.setTimeoutAfter(Math.max(1000,Plan.at(t,"due",ZoneId.systemDefault())-System.currentTimeMillis()));
 
         if(!Planner.TEST.equals(id))b.addAction(action(c,"Batal","cancel",id,step,themeCol));
-        int snoozeM=cfg.optInt("snooze",10);
-        b.addAction(action(c,"Tunda "+snoozeM+" mnt","snooze",id,step,themeCol));
+        b.addAction(action(c,"Tunda","snooze",id,step,themeCol));
         if(Planner.TEST.equals(id))b.addAction(action(c,"Matikan","skip",id,step,themeCol));
         else b.addAction(action(c,"Selesai","done",id,step,themeCol));
         return b.build();
@@ -349,7 +410,7 @@ final class Notices {
                 .putExtra("title",title).putExtra("subtitle",subtitle).putExtra("clock",clock)
                 .putExtra("tone",tone).putExtra("sholatName",sholatName).putExtra("city",city)
                 .putExtra("routine",routine);
-            b.addAction(extraAction(c,"Tunda 10 mnt",snoozeIt,themeCol));
+            b.addAction(extraAction(c,"Tunda",snoozeIt,themeCol));
             b.addAction(extraAction(c,"sholat".equals(kind)?"Sudah Sholat":"Matikan",dismissIt,themeCol));
         }else{
             b.setContentIntent(Planner.show(c,"")).setAutoCancel(true);

@@ -19,7 +19,7 @@ public class RingActivity extends Activity {
     private static final String RING_URL = BASE + "ring.html";
 
     private String id, step, kind, titleStr, subStr, clockStr, toneStr, sholatName, cityStr, groupStr;
-    private boolean routine, closing, pageReady;
+    private boolean routine, preview, closing, pageReady;
     private WebView web;
     private final Handler ui = new Handler(Looper.getMainLooper());
 
@@ -131,6 +131,7 @@ public class RingActivity extends Activity {
         cityStr = nvl(i.getStringExtra("city"), "");
         groupStr = nvl(i.getStringExtra("group"), "");
         routine = i.getBooleanExtra("routine", false);
+        preview = i.getBooleanExtra("preview", false);
     }
 
     private void pushPayloadToWeb() {
@@ -147,7 +148,7 @@ public class RingActivity extends Activity {
                 .put("routine", routine)
                 .put("snoozeMin", Planner.config(this).optInt("snooze", 10))
                 .put("userName", ExtraScheduler.userName(this))
-                .put("themeColor", ExtraScheduler.themeColor(this));
+                .put("themeColor", ExtraScheduler.themeColor(this)).put("preview", preview);
             web.evaluateJavascript("window.initRing && window.initRing(" + payload.toString() + ");", null);
         } catch (Exception ignored) {}
     }
@@ -158,10 +159,10 @@ public class RingActivity extends Activity {
         if (closing) return;
         closing = true;
         RingService.stopImmediate();
-        vibrate("success");
-        playCompletionSfx(kind);
+        RingService.vibrateWithStrength(this, "success");
+        RingService.playAlarmDoneSfx(this, kind);
 
-        boolean isExtra = "alarm".equals(kind) || "sholat".equals(kind);
+        boolean isExtra = preview || "alarm".equals(kind) || "sholat".equals(kind);
         if (isExtra) {
             Intent it = new Intent(this, ReminderReceiver.class).setAction("dismiss_extra")
                 .setData(Planner.uri("dismiss_extra", id, step))
@@ -178,7 +179,7 @@ public class RingActivity extends Activity {
         if (closing) return;
         closing = true;
         RingService.stopImmediate();
-        boolean isExtra = "alarm".equals(kind) || "sholat".equals(kind);
+        boolean isExtra = preview || "alarm".equals(kind) || "sholat".equals(kind);
         if (isExtra) {
             Intent it = new Intent(this, ReminderReceiver.class).setAction("snooze_extra")
                 .setData(Planner.uri("snooze_extra", id, step))
@@ -197,7 +198,7 @@ public class RingActivity extends Activity {
         if (closing) return;
         closing = true;
         RingService.stopImmediate();
-        sendBroadcast(Planner.intent(this, "cancel", id, step));
+        if (preview) { sendBroadcast(new Intent(this, ReminderReceiver.class).setAction("dismiss_extra").setData(Planner.uri("dismiss_extra", id, step)).putExtra("id", id).putExtra("step", step).putExtra("kind", kind).putExtra("routine", true)); } else { sendBroadcast(Planner.intent(this, "cancel", id, step)); }
         ui.postDelayed(this::finish, 2500);
     }
 
@@ -289,8 +290,8 @@ public class RingActivity extends Activity {
 
     private final class RingBridge {
         @JavascriptInterface public void duck(float level) { RingService.setDuck(level); }
-        @JavascriptInterface public void dragStep(int idx) { playDragStepTone(idx); }
-        @JavascriptInterface public void haptic(String type) { vibrate(type); }
+        @JavascriptInterface public void dragStep(int idx) { RingService.playAlarmDragSfx(kind, idx); }
+        @JavascriptInterface public void haptic(String type) { RingService.vibrateWithStrength(RingActivity.this, type); }
         @JavascriptInterface public void complete() { runOnUiThread(RingActivity.this::completePrimary); }
         @JavascriptInterface public void snooze() { runOnUiThread(RingActivity.this::triggerSnooze); }
         @JavascriptInterface public void cancel() { runOnUiThread(RingActivity.this::triggerCancel); }

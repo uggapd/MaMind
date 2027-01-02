@@ -17,6 +17,8 @@ final class ExtraScheduler {
     private static final String PREF_FIRED = "fired_extras";
     private static final String PREF_USER = "extra_user_name";
     private static final String PREF_THEME = "extra_theme_color";
+    private static final String PREF_VIB = "extra_vib_strength";
+    private static final String PREF_EXPIRE = "extra_alarm_expire";
     static final String ID_EXTRA_ALARM = "_extra_alarm";
     static final String ID_EXTRA_PRE = "_extra_pre";
 
@@ -29,6 +31,7 @@ final class ExtraScheduler {
             if (obj.has("tones")) ed.putString(PREF_TONES, obj.getJSONObject("tones").toString());
             if (obj.has("userName")) ed.putString(PREF_USER, obj.optString("userName", ""));
             if (obj.has("themeColor")) ed.putString(PREF_THEME, obj.optString("themeColor", "#246348"));
+            if (obj.has("vibrateStrength")) ed.putString(PREF_VIB, obj.optString("vibrateStrength", "medium"));
             ed.apply();
             scheduleAll(c);
         } catch (Exception e) {
@@ -56,12 +59,32 @@ final class ExtraScheduler {
             JSONArray rem = new JSONArray(p.getString(PREF_REMOVED, "[]"));
             rem.put(alarmId);
             p.edit().putString(PREF_ALARMS, next.toString()).putString(PREF_REMOVED, rem.toString()).apply();
+            clearAlarmExpiry(c, alarmId);
             scheduleAll(c);
         } catch (Exception ignored) {}
     }
 
     static String userName(Context c) { return Planner.prefs(c).getString(PREF_USER, ""); }
     static String themeColor(Context c) { String v = Planner.prefs(c).getString(PREF_THEME, "#246348"); return (v == null || v.isEmpty()) ? "#246348" : v; }
+    static String vibrateStrength(Context c) { String v = Planner.prefs(c).getString(PREF_VIB, "medium"); return (v == null || v.isEmpty()) ? "medium" : v; }
+    static void setVibrateStrength(Context c, String level) { Planner.prefs(c).edit().putString(PREF_VIB, level == null ? "medium" : level).apply(); }
+    static synchronized void recordAlarmExpiry(Context c, String alarmId, long expireAt) {
+        if (alarmId == null || alarmId.isEmpty()) return;
+        try {
+            SharedPreferences p = Planner.prefs(c);
+            JSONObject ex = new JSONObject(p.getString(PREF_EXPIRE, "{}"));
+            ex.put(alarmId, expireAt);
+            p.edit().putString(PREF_EXPIRE, ex.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+    static synchronized void clearAlarmExpiry(Context c, String alarmId) {
+        if (alarmId == null || alarmId.isEmpty()) return;
+        try {
+            SharedPreferences p = Planner.prefs(c);
+            JSONObject ex = new JSONObject(p.getString(PREF_EXPIRE, "{}"));
+            if (ex.has(alarmId)) { ex.remove(alarmId); p.edit().putString(PREF_EXPIRE, ex.toString()).apply(); }
+        } catch (Exception ignored) {}
+    }
 
     static String toneFor(Context c, String kind) {
         try {
@@ -113,6 +136,7 @@ final class ExtraScheduler {
                 .put("fkey", "snz_" + id + "_" + when);
             arr.put(item);
             p.edit().putString(PREF_SNOOZE, arr.toString()).apply();
+            if ("alarm".equals(kind) && !routine) recordAlarmExpiry(c, id, when + 30L * Plan.MIN);
             scheduleAll(c);
         } catch (Exception ignored) {}
     }
@@ -197,6 +221,31 @@ final class ExtraScheduler {
             }
             p.edit().putString(PREF_SNOOZE, keepSnoozes.toString()).apply();
 
+            // 1b. Auto-delete one-time alarms 30 minutes after ringing (if user slept through)
+            JSONObject expMap = new JSONObject(p.getString(PREF_EXPIRE, "{}"));
+            List<String> toRemove = new ArrayList<>();
+            Iterator<String> eit = expMap.keys();
+            while (eit.hasNext()) {
+                String aid = eit.next();
+                long expAt = expMap.optLong(aid, 0);
+                if (expAt > 0 && expAt <= now) toRemove.add(aid);
+                else if (expAt > now) nextPre = Math.min(nextPre, expAt);
+            }
+            if (!toRemove.isEmpty()) {
+                JSONArray curList = new JSONArray(p.getString(PREF_ALARMS, "[]"));
+                JSONArray keptList = new JSONArray();
+                Set<String> remSet = new HashSet<>(toRemove);
+                for (int i = 0; i < curList.length(); i++) {
+                    JSONObject a = curList.optJSONObject(i);
+                    if (a != null && !remSet.contains(a.optString("id"))) keptList.put(a);
+                }
+                JSONArray remArr = new JSONArray(p.getString(PREF_REMOVED, "[]"));
+                for (String aid : toRemove) { remArr.put(aid); expMap.remove(aid); }
+                p.edit().putString(PREF_ALARMS, keptList.toString())
+                    .putString(PREF_REMOVED, remArr.toString())
+                    .putString(PREF_EXPIRE, expMap.toString()).apply();
+            }
+
             // 2. Standalone Alarms (scan today through +7 days)
             JSONArray alarms = new JSONArray(p.getString(PREF_ALARMS, "[]"));
             for (int i = 0; i < alarms.length(); i++) {
@@ -231,12 +280,19 @@ final class ExtraScheduler {
                     if (when <= now) {
                         if (now - when < 5 * Plan.MIN && !fired.has(fkey)) {
                             fired.put(fkey, now);
+                            if (!routine) {
+                                long expAt = when + 30L * Plan.MIN;
+                                recordAlarmExpiry(c, id, expAt);
+                                nextPre = Math.min(nextPre, expAt);
+                            }
                             dueNow.add(new JSONObject()
                                 .put("kind", "alarm").put("id", id).put("step", "aExtra")
                                 .put("title", label).put("subtitle", routine ? "Alarm Rutin" : "Alarm")
                                 .put("clock", timeStr).put("tone", tone)
                                 .put("sholatName", "").put("city", "")
                                 .put("routine", routine).put("adzanSound", true));
+                        } else if (!routine && now - when >= 30 * Plan.MIN && now - when < 24L * 3600000L && fired.has(fkey)) {
+                            markAlarmRemoved(c, id);
                         }
                     } else {
                         nextAudible = Math.min(nextAudible, when);
@@ -376,6 +432,51 @@ final class ExtraScheduler {
         if (Notices.allowed(c, Notices.VISUAL)) {
             Notices.wakeScreenBriefly(c, 6000);
             Notices.post(c, id, step, Notices.makeExtra(c, kind, id, step, title, subtitle, clock, tone, sholatName, city, routine, true));
+        }
+    }
+
+    static void triggerTestRing(Context c, String kind) {
+        try {
+            String k = (kind == null || kind.isEmpty()) ? "alarm" : kind;
+            JSONObject sc = sholatCfg(c);
+            String city = sc.optString("city", "Bandung");
+            String nowClk = String.format(Locale.ROOT, "%02d:%02d",
+                LocalTime.now().getHour(), LocalTime.now().getMinute());
+            String title = "sholat".equals(k) ? "Waktu Sholat Maghrib"
+                : ("agenda".equals(k) ? "Presentasi Tugas Besar" : "Bangun Pagi");
+            String sub = "sholat".equals(k) ? (city + " · Kemenag RI")
+                : ("agenda".equals(k) ? "Akademik · Tenggat sekarang" : "Alarm Rutin");
+            String tone = toneFor(c, k);
+            Intent svc = new Intent(c, RingService.class)
+                .putExtra("id", "_preview_" + k)
+                .putExtra("step", "aPreview")
+                .putExtra("due", "")
+                .putExtra("kind", "sholat".equals(k) ? "sholat" : ("agenda".equals(k) ? "agenda" : "alarm"))
+                .putExtra("title", title)
+                .putExtra("subtitle", sub)
+                .putExtra("clock", nowClk)
+                .putExtra("tone", tone)
+                .putExtra("sholatName", "sholat".equals(k) ? "Maghrib" : "")
+                .putExtra("city", "sholat".equals(k) ? city : "")
+                .putExtra("group", "agenda".equals(k) ? "Akademik" : "")
+                .putExtra("routine", true)
+                .putExtra("adzanSound", true)
+                .putExtra("preview", true);
+            c.startForegroundService(svc);
+        } catch (Exception e) {
+            android.util.Log.w("MaMind", "triggerTestRing error", e);
+        }
+    }
+
+    static void triggerTestNotif(Context c) {
+        try {
+            String id = "_preview_notif";
+            String step = "vPreview";
+            Notices.wakeScreenBriefly(c, 5000);
+            Notification n = Notices.makePreviewAgendaNotif(c, id, step);
+            Notices.post(c, id, step, n);
+        } catch (Exception e) {
+            android.util.Log.w("MaMind", "triggerTestNotif error", e);
         }
     }
 }

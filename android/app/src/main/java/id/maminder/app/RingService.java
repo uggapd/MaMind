@@ -19,14 +19,14 @@ public class RingService extends Service {
     private Vibrator vibrator;
 
     private static class Signal{
-        final String id,step,kind,title,subtitle,clock,tone,sholatName,city;
-        final boolean routine,adzanSound;
+        final String id,step,kind,title,subtitle,clock,tone,sholatName,city,group;
+        final boolean routine,adzanSound,preview;
         Runnable timeout;
         Signal(String id,String step,String kind,String title,String subtitle,String clock,
-               String tone,String sholatName,String city,boolean routine,boolean adzanSound){
+               String tone,String sholatName,String city,String group,boolean routine,boolean adzanSound,boolean preview){
             this.id=id;this.step=step;this.kind=kind;this.title=title;this.subtitle=subtitle;
-            this.clock=clock;this.tone=tone;this.sholatName=sholatName;this.city=city;
-            this.routine=routine;this.adzanSound=adzanSound;
+            this.clock=clock;this.tone=tone;this.sholatName=sholatName;this.city=city;this.group=group;
+            this.routine=routine;this.adzanSound=adzanSound;this.preview=preview;
         }
     }
 
@@ -40,7 +40,7 @@ public class RingService extends Service {
     static boolean ringing(String id,String step){return live!=null && live.signals.containsKey(Planner.key(id,step));}
 
     static void setDuck(float level) {
-        final float vol=Math.max(0.05f,Math.min(1.0f,level));
+        final float vol=Math.max(0.03f,Math.min(1.0f,level));
         Runnable r=()->{
             try{if(live!=null&&live.player!=null&&live.player.isPlaying())live.player.setVolume(vol,vol);}
             catch(Exception ignored){}
@@ -53,13 +53,133 @@ public class RingService extends Service {
         if(Looper.myLooper()==Looper.getMainLooper())r.run();else new Handler(Looper.getMainLooper()).post(r);
     }
 
+    /** Shared vibration helper respecting user's vibration strength setting (off / soft / medium / strong). */
+    static void vibrateWithStrength(Context c, String type) {
+        try {
+            String str = ExtraScheduler.vibrateStrength(c);
+            if ("off".equals(str)) return;
+            Vibrator v = (Vibrator) c.getSystemService(Context.VIBRATOR_SERVICE);
+            if (v == null || !v.hasVibrator()) return;
+            int amp = "soft".equals(str) ? 75 : ("strong".equals(str) ? 255 : 170);
+            float durMul = "soft".equals(str) ? 0.75f : ("strong".equals(str) ? 1.35f : 1.0f);
+
+            if ("success".equals(type)) {
+                long[] t = new long[]{0, Math.round(30 * durMul), 24, Math.round(50 * durMul)};
+                if (v.hasAmplitudeControl()) v.vibrate(VibrationEffect.createWaveform(t, new int[]{0, amp, 0, amp}, -1));
+                else v.vibrate(VibrationEffect.createWaveform(t, -1));
+            } else if ("hit".equals(type)) {
+                v.vibrate(VibrationEffect.createOneShot(Math.round(20 * durMul), amp));
+            } else if ("preview".equals(type)) {
+                long[] t = new long[]{0, Math.round(90 * durMul), 60, Math.round(110 * durMul)};
+                if (v.hasAmplitudeControl()) v.vibrate(VibrationEffect.createWaveform(t, new int[]{0, amp, 0, amp}, -1));
+                else v.vibrate(VibrationEffect.createWaveform(t, -1));
+            } else {
+                v.vibrate(VibrationEffect.createOneShot(Math.round(12 * durMul), Math.max(40, amp - 30)));
+            }
+        } catch (Exception ignored) {}
+    }
+
+    /** Shared USAGE_ALARM SFX drag tone — clearly audible regardless of Media volume! */
+    static void playAlarmDragSfx(String kind, int stepIndex) {
+        final double[] notes = "sholat".equals(kind)
+            ? new double[]{392.0, 440.0, 493.88, 587.33, 659.25, 783.99}
+            : new double[]{523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66};
+        final double freq = notes[Math.max(0, Math.min(notes.length - 1, stepIndex))];
+        new Thread(() -> playSineBurstAlarm(new double[]{freq, freq * 2.0}, 105, 0.82f)).start();
+    }
+
+    /** Shared USAGE_ALARM completion SFX — checks res/raw first, then assets/audio, then rich fallback chord! */
+    static void playAlarmDoneSfx(Context c, String kind) {
+        String key = "sholat".equals(kind) ? "sholat" : ("agenda".equals(kind) ? "agenda" : "alarm");
+        String resName = "sfx_" + key + "_done";
+        AudioAttributes attr = new AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
+
+        // 1. Try res/raw/sfx_{kind}_done
+        try {
+            int resId = c.getResources().getIdentifier(resName, "raw", c.getPackageName());
+            if (resId != 0) {
+                AssetFileDescriptor afd = c.getResources().openRawResourceFd(resId);
+                MediaPlayer mp = new MediaPlayer();
+                mp.setAudioAttributes(attr);
+                mp.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
+                afd.close();
+                mp.setVolume(1.0f, 1.0f);
+                mp.setOnCompletionListener(MediaPlayer::release);
+                mp.prepare();
+                mp.start();
+                return;
+            }
+        } catch (Exception ignored) {}
+
+        // 2. Try assets/audio/sfx_{kind}_done.mp3
+        try {
+            AssetFileDescriptor afd = c.getAssets().openFd("audio/" + resName + ".mp3");
+            MediaPlayer mp = new MediaPlayer();
+            mp.setAudioAttributes(attr);
+            mp.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
+            afd.close();
+            mp.setVolume(1.0f, 1.0f);
+            mp.setOnCompletionListener(MediaPlayer::release);
+            mp.prepare();
+            mp.start();
+            return;
+        } catch (Exception ignored) {}
+
+        // 3. Rich fallback chime per category on USAGE_ALARM (loud & distinct)
+        final double[] chord = "sholat".equals(key)
+            ? new double[]{392.0, 493.88, 587.33, 783.99}
+            : ("agenda".equals(key)
+                ? new double[]{587.33, 880.0, 1174.66}
+                : new double[]{523.25, 659.25, 783.99, 1046.5});
+        final int gapMs = "sholat".equals(key) ? 85 : 55;
+        new Thread(() -> {
+            for (double f : chord) {
+                playSineBurstAlarm(new double[]{f, f * 1.5}, 150, 0.85f);
+                try { Thread.sleep(gapMs); } catch (InterruptedException ignored) {}
+            }
+        }).start();
+    }
+
+    private static void playSineBurstAlarm(double[] freqs, int durMs, float amp) {
+        int sr = 22050;
+        int n = sr * durMs / 1000;
+        short[] pcm = new short[n];
+        for (int i = 0; i < n; i++) {
+            double t = i / (double) sr;
+            double attack = Math.min(1.0, i / (sr * 0.008));
+            double decay = Math.pow(1.0 - (i / (double) n), 1.6);
+            double env = attack * decay;
+            double s = Math.sin(2.0 * Math.PI * freqs[0] * t);
+            if (freqs.length > 1) s = s * 0.78 + Math.sin(2.0 * Math.PI * freqs[1] * t) * 0.22;
+            pcm[i] = (short) Math.max(-32767, Math.min(32767, s * env * amp * 32767));
+        }
+        try {
+            AudioTrack track = new AudioTrack.Builder()
+                .setAudioAttributes(new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                .setAudioFormat(new AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(sr)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                .setBufferSizeInBytes(n * 2)
+                .setTransferMode(AudioTrack.MODE_STATIC).build();
+            track.write(pcm, 0, n);
+            track.play();
+            Thread.sleep(durMs + 35);
+            track.release();
+        } catch (Exception ignored) {}
+    }
+
     private void startFg(int notifId, Notification note){
         if(Build.VERSION.SDK_INT>=29)startForeground(notifId,note,ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
         else startForeground(notifId,note);
     }
 
     private Notification buildNote(Signal s){
-        if("alarm".equals(s.kind)||"sholat".equals(s.kind)){
+        if("alarm".equals(s.kind)||"sholat".equals(s.kind)||s.preview){
             return Notices.makeExtra(this,s.kind,s.id,s.step,s.title,s.subtitle,s.clock,s.tone,s.sholatName,s.city,s.routine,true);
         }
         return Notices.make(this,s.id,s.step,true);
@@ -71,9 +191,10 @@ public class RingService extends Service {
         if(id==null||step==null){stopSelf();return START_NOT_STICKY;}
         String kind=i.getStringExtra("kind");
         if(kind==null)kind=Planner.TEST.equals(id)?"test":"agenda";
+        boolean preview=i.getBooleanExtra("preview",false);
         String key=Planner.key(id,step);
 
-        boolean isExtra="alarm".equals(kind)||"sholat".equals(kind);
+        boolean isExtra="alarm".equals(kind)||"sholat".equals(kind)||preview;
         JSONObject task=isExtra?null:Planner.task(this,id);
         String title=i.getStringExtra("title");
         if(title==null)title=task!=null?task.optString("title","Pengingat MaMind"):"Pengingat MaMind";
@@ -86,11 +207,24 @@ public class RingService extends Service {
         boolean routine=i.getBooleanExtra("routine",false);
         boolean adzanSound=i.getBooleanExtra("adzanSound",true);
 
-        Signal s=new Signal(id,step,kind,title,subtitle,clock,tone,sholatName,city,routine,adzanSound);
+        // Collision handling (preempt): if another alarm is currently ringing, cleanly stop it so the latest takes over!
+        if (!signals.isEmpty() && !signals.containsKey(key)) {
+            List<String> prevKeys = new ArrayList<>(signals.keySet());
+            for (String pk : prevKeys) {
+                Signal ps = signals.remove(pk);
+                if (ps != null) {
+                    if (ps.timeout != null) handler.removeCallbacks(ps.timeout);
+                    Notices.cancel(this, ps.id, ps.step);
+                }
+            }
+            releaseAudio();
+            foreground = null;
+        }
+
+        Signal s=new Signal(id,step,kind,title,subtitle,clock,tone,sholatName,city,group,routine,adzanSound,preview);
         Notification note=buildNote(s);
-        if(foreground==null){
-            startFg(Planner.notificationId(this,id,step),note);foreground=key;
-        }else Notices.post(this,id,step,note);
+        startFg(Planner.notificationId(this,id,step),note);
+        foreground=key;
 
         Signal old=signals.put(key,s);
         if(old!=null && old.timeout!=null)handler.removeCallbacks(old.timeout);
@@ -102,7 +236,6 @@ public class RingService extends Service {
             }
         }
 
-        // Wake the screen and launch RingActivity directly as well as fullScreenIntent
         Notices.wakeScreenBriefly(this,12000);
         try{
             Intent screen=new Intent(this,RingActivity.class)
@@ -111,18 +244,16 @@ public class RingService extends Service {
                 .putExtra("id",id).putExtra("step",step).putExtra("kind",kind)
                 .putExtra("title",title).putExtra("subtitle",subtitle).putExtra("clock",clock)
                 .putExtra("tone",tone).putExtra("sholatName",sholatName).putExtra("city",city)
-                .putExtra("routine",routine).putExtra("group",group);
+                .putExtra("routine",routine).putExtra("group",group).putExtra("preview",preview);
             startActivity(screen);
         }catch(Exception ignored){}
 
-        if(signals.size()==1 && player==null){
-            JSONObject r=task!=null?Plan.obj(task,"rules"):new JSONObject();
-            play(kind,tone,adzanSound,r);
-        }
+        releaseAudio();
+        JSONObject r=task!=null?Plan.obj(task,"rules"):new JSONObject();
+        play(kind,tone,adzanSound,r);
 
-        int duration=Planner.TEST.equals(id)?1:("sholat".equals(kind)?5:10);
+        int duration=Planner.TEST.equals(id)||preview?2:("sholat".equals(kind)?5:10);
         if(!isExtra&&!Planner.TEST.equals(id)&&task!=null){
-            JSONObject r=Plan.obj(task,"rules");
             duration=r.optInt("duration",5);
         }
         if(duration>0){
@@ -180,11 +311,16 @@ public class RingService extends Service {
             player.setVolume(1.0f,1.0f);
             player.start();
         }
+        String vibPref = ExtraScheduler.vibrateStrength(this);
         vibrator=(Vibrator)getSystemService(VIBRATOR_SERVICE);
-        if(vibrator!=null && vibrator.hasVibrator()&&!"off".equals(r.optString("vibrate"))){
+        if(vibrator!=null && vibrator.hasVibrator() && !"off".equals(vibPref) && !"off".equals(r.optString("vibrate"))){
+            int amp = "soft".equals(vibPref) ? 85 : ("strong".equals(vibPref) ? 255 : 175);
             long[] pat="sholat".equals(kind)?new long[]{0,280,400,280,2200}:
-                ("short".equals(r.optString("vibrate"))?new long[]{0,150,1300}:new long[]{0,400,200,400,1500});
-            vibrator.vibrate(VibrationEffect.createWaveform(pat,0),attr);
+                ("soft".equals(vibPref)?new long[]{0,220,320,220,1700}:
+                ("strong".equals(vibPref)?new long[]{0,520,180,520,1100}:new long[]{0,400,200,400,1500}));
+            int[] amps=new int[]{0,amp,0,amp,0};
+            if(vibrator.hasAmplitudeControl())vibrator.vibrate(VibrationEffect.createWaveform(pat,amps,0),attr);
+            else vibrator.vibrate(VibrationEffect.createWaveform(pat,0),attr);
         }
     }
 
