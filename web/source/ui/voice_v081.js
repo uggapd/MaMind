@@ -788,7 +788,8 @@ function mmOpenSmartVoice({ mode = 'auto', autoStart = true, isPopup = false } =
           Device.speak();
           return;
         }
-        hintEl.textContent = 'Ketuk mikrofon atau ketik.';
+        hintEl.textContent = 'Klik mikrofon untuk bicara, atau ketik lalu Enter.';
+        try { txtEl.focus({ preventScroll: true }); } catch {}
       };
       recog.onend = () => { listening = false; orb.classList.remove('listening'); };
       recog.start();
@@ -823,11 +824,73 @@ function mmOpenSmartVoice({ mode = 'auto', autoStart = true, isPopup = false } =
   if (autoStart) startSpeech();
 }
 
-window.addEventListener('DOMContentLoaded', () => {
-  const sp = new URLSearchParams(location.search);
-  if (sp.get('action') === 'voice') {
-    const isPopup = sp.get('popup') === '1';
-    if (isPopup) document.body.classList.add('mm-popup-voice-mode');
-    setTimeout(() => mmOpenSmartVoice({ mode: sp.get('modeVoice') || 'auto', autoStart: true, isPopup }), 280);
+// Robust Smart Voice URL launcher (immune to late DOMContentLoaded & history.replaceState)
+(function mmInitVoiceAutoLaunch() {
+  function readVoiceParams() {
+    const candidates = [location.href];
+    try {
+      const navEntry = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
+      if (navEntry && navEntry.name && navEntry.name !== location.href) candidates.push(navEntry.name);
+    } catch {}
+    for (const rawUrl of candidates) {
+      try {
+        const u = new URL(rawUrl, location.origin);
+        const sp = u.searchParams;
+        const hashRaw = (u.hash || '').replace(/^#/, '');
+        const hp = new URLSearchParams(hashRaw.includes('=') ? hashRaw : '');
+        if (sp.get('action') === 'voice' || hp.get('action') === 'voice' || hashRaw === 'voice') {
+          return {
+            action: 'voice',
+            isPopup: sp.get('popup') === '1' || hp.get('popup') === '1',
+            modeVoice: sp.get('modeVoice') || hp.get('modeVoice') || 'auto'
+          };
+        }
+      } catch {}
+    }
+    return null;
   }
-});
+
+  const initialParams = readVoiceParams();
+  let launched = false;
+
+  function tryLaunch() {
+    if (launched) return;
+    const p = initialParams || readVoiceParams();
+    if (!p || p.action !== 'voice') return;
+    launched = true;
+    if (p.isPopup) {
+      try { document.body && document.body.classList.add('mm-popup-voice-mode'); } catch {}
+      try { window.resizeTo(460, 640); } catch {}
+      try { window.focus(); } catch {}
+    }
+    const openNow = () => {
+      if ($('mm-voice-overlay')) return;
+      try {
+        if (p.isPopup && document.body) document.body.classList.add('mm-popup-voice-mode');
+        mmOpenSmartVoice({ mode: p.modeVoice, autoStart: true, isPopup: p.isPopup });
+      } catch (err) {
+        console.warn('Auto-launch Smart Voice retry:', err);
+        setTimeout(() => {
+          if (!$('mm-voice-overlay')) {
+            try { mmOpenSmartVoice({ mode: p.modeVoice, autoStart: true, isPopup: p.isPopup }); } catch {}
+          }
+        }, 450);
+      }
+    };
+    setTimeout(openNow, 180);
+    setTimeout(() => { if (!$('mm-voice-overlay')) openNow(); }, 750);
+  }
+
+  if (document.readyState === 'loading') {
+    window.addEventListener('DOMContentLoaded', tryLaunch, { once: true });
+  } else {
+    tryLaunch();
+  }
+  window.addEventListener('load', tryLaunch, { once: true });
+  window.addEventListener('hashchange', () => {
+    const p = readVoiceParams();
+    if (p && p.action === 'voice' && !$('mm-voice-overlay')) {
+      mmOpenSmartVoice({ mode: p.modeVoice, autoStart: true, isPopup: p.isPopup });
+    }
+  });
+})();
