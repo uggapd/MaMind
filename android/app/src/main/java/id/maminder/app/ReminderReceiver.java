@@ -8,6 +8,10 @@ public class ReminderReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context c,Intent i){
         String action=i.getAction();
         if(action==null)return;
+        if(CloudSync.ACTION_SYNC.equals(action)){
+            CloudSync.run(c, goAsync());
+            return;
+        }
         if("fire_extra".equals(action)){
             ExtraScheduler.scheduleAll(c);
             return;

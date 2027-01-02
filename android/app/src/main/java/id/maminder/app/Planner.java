@@ -134,6 +134,7 @@ final class Planner {
     static synchronized void reset(Context c){
         try{poll(c);}catch(Exception e){android.util.Log.e("MaMind","Penjadwalan gagal",e);prefs(c).edit().putBoolean("planError",true).apply();}
         ExtraScheduler.scheduleAll(c);
+        CloudSync.schedule(c);
     }
     static void arm(Context c,String step,long when){
         if(when==Long.MAX_VALUE)cancel(c,DISPATCH,step);

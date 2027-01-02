@@ -39,6 +39,35 @@ final class ExtraScheduler {
         }
     }
 
+        static synchronized boolean syncAlarmsFromCloud(Context c, JSONArray cloudAlarms) {
+        if (cloudAlarms == null) return false;
+        try {
+            SharedPreferences p = Planner.prefs(c);
+            Set<String> removed = new HashSet<>();
+            JSONArray remArr = new JSONArray(p.getString(PREF_REMOVED, "[]"));
+            for (int i = 0; i < remArr.length(); i++) {
+                String id = remArr.optString(i, "");
+                if (!id.isEmpty()) removed.add(id);
+            }
+            JSONArray filtered = new JSONArray();
+            for (int i = 0; i < cloudAlarms.length(); i++) {
+                JSONObject a = cloudAlarms.optJSONObject(i);
+                if (a != null && !removed.contains(a.optString("id", ""))) {
+                    filtered.put(a);
+                }
+            }
+            String prev = p.getString(PREF_ALARMS, "[]");
+            String next = filtered.toString();
+            if (!prev.equals(next)) {
+                p.edit().putString(PREF_ALARMS, next).apply();
+                return true;
+            }
+        } catch (Exception e) {
+            android.util.Log.w("MaMind", "syncAlarmsFromCloud error", e);
+        }
+        return false;
+    }
+
     static synchronized String consumeRemovedAlarms(Context c) {
         SharedPreferences p = Planner.prefs(c);
         String out = p.getString(PREF_REMOVED, "[]");
