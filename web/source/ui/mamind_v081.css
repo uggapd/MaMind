@@ -2867,3 +2867,107 @@ body.mm-gest-lock {
   border-color: var(--mm-theme);
 }
 /* === MAMIND_V103_POLISH_CSS_END === */
+
+/* === MAMIND_V104_POPUP_OPSI1_CSS_START === */
+/* Mode Pop-up Alt + M (Opsi 1 — Kartu Pas Pojok Kanan Bawah tanpa latar kosong) */
+html.mm-popup-voice-mode,
+body.mm-popup-voice-mode {
+  margin: 0 !important;
+  padding: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  overflow: hidden !important;
+  background: var(--mm-surface) !important;
+}
+body.mm-popup-voice-mode .top,
+body.mm-popup-voice-mode .nav,
+body.mm-popup-voice-mode .main,
+body.mm-popup-voice-mode .byUgga,
+body.mm-popup-voice-mode #batchBar,
+body.mm-popup-voice-mode #carryTray {
+  display: none !important;
+}
+body.mm-popup-voice-mode #mm-voice-overlay {
+  position: fixed !important;
+  inset: 0 !important;
+  padding: 0 !important;
+  background: var(--mm-surface) !important;
+  backdrop-filter: none !important;
+  display: flex !important;
+  align-items: stretch !important;
+  justify-content: stretch !important;
+  animation: none !important;
+}
+body.mm-popup-voice-mode .mm-voice-card.mm-sv-clean {
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 14px 16px 14px !important;
+  gap: 10px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow-y: auto !important;
+  background: var(--mm-surface) !important;
+}
+body.mm-popup-voice-mode .mm-sv-orb-compact {
+  padding: 2px 0 !important;
+}
+body.mm-popup-voice-mode .mm-sv-orb-compact .mm-voice-orb {
+  width: 54px !important;
+  height: 54px !important;
+}
+body.mm-popup-voice-mode .mm-sv-quote-input {
+  min-height: 44px !important;
+  padding: 9px 12px !important;
+  font-size: 0.88rem !important;
+}
+body.mm-popup-voice-mode .mm-sv-preview-clean {
+  padding: 11px 13px !important;
+}
+body.mm-popup-voice-mode .mm-sv-footer-clean {
+  margin-top: auto !important;
+  padding-top: 4px !important;
+}
+#mm-popup-done {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  background: var(--mm-surface);
+  color: var(--mm-ink);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 24px;
+  gap: 8px;
+  animation: mmFadeIn 0.16s ease;
+}
+.mm-popup-done-dot {
+  width: 48px;
+  height: 48px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--mm-theme) 14%, transparent);
+  color: var(--mm-theme);
+  display: grid;
+  place-items: center;
+  margin-bottom: 4px;
+}
+.mm-popup-done-dot .ico {
+  width: 24px;
+  height: 24px;
+}
+#mm-popup-done h3 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+#mm-popup-done p {
+  margin: 0;
+  font-size: 0.84rem;
+  opacity: 0.72;
+}
+/* === MAMIND_V104_POPUP_OPSI1_CSS_END === */

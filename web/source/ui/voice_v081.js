@@ -484,9 +484,25 @@ function mmCommitVoiceResult(res, { isPopup = false } = {}) {
   }
 
   if (isPopup) {
+    try {
+      const prevDone = $('mm-popup-done');
+      if (prevDone) prevDone.remove();
+      const label = res.intent === 'todo'
+        ? (res.items.length + ' To-Do tersimpan')
+        : (res.intent === 'alarm'
+            ? ('Alarm ' + (res.time || '06:00').replace(':', '.') + ' dipasang')
+            : ('Agenda "' + res.title + '" tersimpan'));
+      const doneEl = document.createElement('div');
+      doneEl.id = 'mm-popup-done';
+      doneEl.innerHTML =
+        '<div class="mm-popup-done-dot">' + ic(res.intent === 'alarm' ? 'AlarmClock' : (res.intent === 'todo' ? 'ListLines' : 'CalendarMinimal')) + '</div>' +
+        '<h3>Tersimpan</h3>' +
+        '<p>' + safe(label) + '</p>';
+      document.body.appendChild(doneEl);
+    } catch {}
     setTimeout(() => {
       try { window.close(); } catch {}
-    }, 1500);
+    }, 1150);
   }
 }
 
@@ -851,6 +867,11 @@ function mmOpenSmartVoice({ mode = 'auto', autoStart = true, isPopup = false } =
   }
 
   const initialParams = readVoiceParams();
+  if (initialParams && initialParams.isPopup) {
+    try { document.documentElement.classList.add('mm-popup-voice-mode'); } catch {}
+    try { document.body && document.body.classList.add('mm-popup-voice-mode'); } catch {}
+    try { document.title = 'MaMind Suara'; } catch {}
+  }
   let launched = false;
 
   function tryLaunch() {
@@ -859,8 +880,10 @@ function mmOpenSmartVoice({ mode = 'auto', autoStart = true, isPopup = false } =
     if (!p || p.action !== 'voice') return;
     launched = true;
     if (p.isPopup) {
+      try { document.documentElement.classList.add('mm-popup-voice-mode'); } catch {}
       try { document.body && document.body.classList.add('mm-popup-voice-mode'); } catch {}
-      try { window.resizeTo(460, 640); } catch {}
+      try { document.title = 'MaMind Suara'; } catch {}
+      try { window.resizeTo(408, 392); } catch {}
       try { window.focus(); } catch {}
     }
     const openNow = () => {
