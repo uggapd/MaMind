@@ -1,0 +1,48 @@
+name: Auto Build Web (MaMind)
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'web/source/**'
+      - 'web/public/brand.js'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-web-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-web:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Build web/public/app.html
+        run: python3 web/source/ui/pack.py
+
+      - name: Commit & Push app.html if changed
+        run: |
+          if [ -z "$(git status --porcelain web/public/app.html)" ]; then
+            echo "Tidak ada perubahan pada web/public/app.html."
+            exit 0
+          fi
+          AUTHOR_NAME=$(git log -1 --pretty=format:'%an')
+          AUTHOR_EMAIL=$(git log -1 --pretty=format:'%ae')
+          git config user.name "$AUTHOR_NAME"
+          git config user.email "$AUTHOR_EMAIL"
+          git add web/public/app.html
+          git commit -m "Auto-build web/public/app.html"
+          git pull --rebase origin main
+          git push
