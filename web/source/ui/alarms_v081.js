@@ -1,9 +1,28 @@
 /* MaMind v1.0 — Alarm Terpisah, Native Alarm Stream + Ducking, Hybrid SFX, Micro-Shake & Haptik */
 function mmLoadAlarms() {
-  return fetchLocal('mm_alarms_v1', []) || [];
+  const local = fetchLocal('mm_alarms_v1', []) || [];
+  try {
+    if (typeof db === 'object' && db && Array.isArray(db.alarms)) {
+      if (JSON.stringify(local) !== JSON.stringify(db.alarms)) {
+        writeLocal('mm_alarms_v1', db.alarms);
+      }
+      return db.alarms;
+    }
+  } catch {}
+  return local;
 }
 function mmSaveAlarms(list) {
-  writeLocal('mm_alarms_v1', list);
+  const clean = Array.isArray(list) ? list : [];
+  writeLocal('mm_alarms_v1', clean);
+  try {
+    if (typeof db === 'object' && db) {
+      db.alarms = clean;
+      if (typeof persist === 'function') persist();
+      if (typeof hosted !== 'undefined' && hosted && typeof scheduleSync === 'function') {
+        scheduleSync(0);
+      }
+    }
+  } catch {}
   if (typeof mmSyncNativeSchedules === 'function') mmSyncNativeSchedules();
 }
 function mmAddAlarm({ time, date = '', label = 'Alarm', routine = false, days = [0, 1, 2, 3, 4, 5, 6], tone = '', enabled = true }) {
@@ -55,7 +74,7 @@ setTimeout(() => {
       if (Array.isArray(removed) && removed.length) {
         const remSet = new Set(removed);
         const filtered = mmLoadAlarms().filter(a => !remSet.has(a.id));
-        writeLocal('mm_alarms_v1', filtered);
+        mmSaveAlarms(filtered);
         if (typeof render === 'function') render();
       }
     }

@@ -484,25 +484,68 @@ function mmCommitVoiceResult(res, { isPopup = false } = {}) {
   }
 
   if (isPopup) {
+    let titleNode = null;
+    let subNode = null;
+    const label = res.intent === 'todo'
+      ? (res.items.length + ' To-Do tersimpan')
+      : (res.intent === 'alarm'
+          ? ('Alarm ' + (res.time || '06:00').replace(':', '.') + ' dipasang')
+          : ('Agenda "' + res.title + '" tersimpan'));
     try {
       const prevDone = $('mm-popup-done');
       if (prevDone) prevDone.remove();
-      const label = res.intent === 'todo'
-        ? (res.items.length + ' To-Do tersimpan')
-        : (res.intent === 'alarm'
-            ? ('Alarm ' + (res.time || '06:00').replace(':', '.') + ' dipasang')
-            : ('Agenda "' + res.title + '" tersimpan'));
       const doneEl = document.createElement('div');
       doneEl.id = 'mm-popup-done';
       doneEl.innerHTML =
         '<div class="mm-popup-done-dot">' + ic(res.intent === 'alarm' ? 'AlarmClock' : (res.intent === 'todo' ? 'ListLines' : 'CalendarMinimal')) + '</div>' +
-        '<h3>Tersimpan</h3>' +
-        '<p>' + safe(label) + '</p>';
+        '<h3 id="mmPopupDoneTitle">Menyinkronkan…</h3>' +
+        '<p id="mmPopupDoneSub">' + safe(label) + '</p>';
       document.body.appendChild(doneEl);
+      titleNode = $('mmPopupDoneTitle');
+      subNode = $('mmPopupDoneSub');
     } catch {}
-    setTimeout(() => {
-      try { window.close(); } catch {}
-    }, 1150);
+
+    const wantsCloud = location.search.includes('mode=google') || (typeof hosted !== 'undefined' && hosted);
+    const finishClose = (okCloud) => {
+      if (titleNode) titleNode.textContent = okCloud ? 'Tersimpan & tersinkron' : 'Tersimpan';
+      if (subNode && !okCloud && wantsCloud) subNode.textContent = label + ' (akan sinkron saat online)';
+      setTimeout(() => { try { window.close(); } catch {} }, 750);
+    };
+
+    if (!wantsCloud || !navigator.onLine) {
+      setTimeout(() => finishClose(false), 650);
+    } else {
+      let syncTriggered = false;
+      const startedAt = Date.now();
+      const triggerSyncOnce = () => {
+        if (syncTriggered) return;
+        syncTriggered = true;
+        try { if (typeof scheduleSync === 'function') scheduleSync(0); } catch {}
+        let p = null;
+        try { if (typeof syncNow === 'function') p = syncNow(); } catch {}
+        if (p && typeof p.then === 'function') {
+          p.then(() => setTimeout(() => finishClose(true), 350))
+           .catch(() => setTimeout(() => finishClose(false), 350));
+        } else {
+          // Give Firestore transaction enough time to complete before closing the window
+          setTimeout(() => finishClose(true), 2400);
+        }
+      };
+
+      if (typeof hosted !== 'undefined' && hosted) {
+        triggerSyncOnce();
+      } else {
+        const waitAuth = setInterval(() => {
+          if (typeof hosted !== 'undefined' && hosted) {
+            clearInterval(waitAuth);
+            triggerSyncOnce();
+          } else if (Date.now() - startedAt > 4200) {
+            clearInterval(waitAuth);
+            finishClose(false);
+          }
+        }, 200);
+      }
+    }
   }
 }
 
@@ -916,4 +959,33 @@ function mmOpenSmartVoice({ mode = 'auto', autoStart = true, isPopup = false } =
       mmOpenSmartVoice({ mode: p.modeVoice, autoStart: true, isPopup: p.isPopup });
     }
   });
+})();
+
+// Track Google login state so root landing page (index.html + autologin.js) skips straight to app.html?mode=google
+(function mmTrackAutoGoogleLogin() {
+  let seenHosted = false;
+  function updateFlag() {
+    try {
+      if (typeof hosted !== 'undefined' && hosted) {
+        seenHosted = true;
+        localStorage.setItem('mm_auto_google', '1');
+      } else if (seenHosted && typeof hosted !== 'undefined' && !hosted) {
+        seenHosted = false;
+        localStorage.removeItem('mm_auto_google');
+      }
+    } catch {}
+  }
+  updateFlag();
+  setInterval(updateFlag, 1500);
+  document.addEventListener('click', ev => {
+    try {
+      const btn = ev.target && ev.target.closest ? ev.target.closest('button,a') : null;
+      if (!btn) return;
+      const act = (btn.dataset && btn.dataset.act) || '';
+      const txt = (btn.textContent || '').trim().toLowerCase();
+      if (/logout|signout|leave/i.test(act) || txt === 'keluar' || txt === 'keluar dari akun') {
+        localStorage.removeItem('mm_auto_google');
+      }
+    } catch {}
+  }, true);
 })();
