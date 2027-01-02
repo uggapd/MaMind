@@ -314,7 +314,7 @@ Object.assign(deskActions, {
 
 // Expose public diagnostic handle
 window.MaMindV081 = {
-  version: '1.0.1-clean',
+  version: '1.0.5',
   tones: MM_TONES,
   openPlusQuickMenu,
   openSmartVoice: mmOpenSmartVoice,
@@ -322,3 +322,256 @@ window.MaMindV081 = {
   showHeadsUp: mmShowHeadsUp,
   computeSholat: mmTodaySholatTimes
 };
+
+// =============================================================================
+// MaMind v1.0.5 — Splash Screen 2D (Silk-to-Hero Morph · 1,4 dtk),
+//                 First-Launch Permissions Onboarding & Pull-to-Refresh Sync
+// =============================================================================
+
+window.mmDismissSplashNow = function() {
+  const el = $('mm-splash-2d');
+  if (el) el.remove();
+};
+
+(function mmInitSplash2D() {
+  try {
+    if (window._mmSkipSplash) return;
+    if (location.search.includes('action=voice') || location.search.includes('popup=1')) return;
+    const isNative = typeof nativeMode !== 'undefined' && nativeMode;
+    // Web: play once per tab session; Android APK: play on every fresh app launch
+    if (!isNative && sessionStorage.getItem('mm_splash_shown') === '1') return;
+    sessionStorage.setItem('mm_splash_shown', '1');
+
+    const splash = document.createElement('div');
+    splash.id = 'mm-splash-2d';
+    splash.setAttribute('aria-hidden', 'true');
+    splash.innerHTML =
+      '<div class="mm-splash-card" id="mmSplashCard">' +
+        '<svg class="mm-splash-silk" viewBox="0 0 600 900" preserveAspectRatio="none">' +
+          '<g fill="none" stroke="#ffffff" stroke-linecap="round">' +
+            '<path d="M-40,680 C120,600 240,740 400,620 C510,540 570,580 650,490" stroke-width="2" stroke-opacity="0.22"/>' +
+            '<path d="M-40,630 C140,545 260,695 420,570 C530,490 580,530 650,440" stroke-width="1.6" stroke-opacity="0.17"/>' +
+            '<path d="M-40,580 C160,490 280,650 440,520 C545,440 595,480 650,390" stroke-width="1.3" stroke-opacity="0.12"/>' +
+            '<path d="M-40,260 C150,190 290,310 470,210 C555,165 600,190 650,130" stroke-width="1.4" stroke-opacity="0.14"/>' +
+          '</g>' +
+        '</svg>' +
+        '<div class="mm-splash-center">' +
+          '<div class="mm-splash-mark">' +
+            '<svg viewBox="0 0 48 48" fill="none">' +
+              '<rect x="7" y="10" width="34" height="31" rx="9" stroke="#ffffff" stroke-width="3.2"/>' +
+              '<path d="M16 7v6M32 7v6" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round"/>' +
+              '<path d="M24 18a5.5 5.5 0 0 0-5.5 5.5v4.3l-1.7 2.2h14.4l-1.7-2.2v-4.3A5.5 5.5 0 0 0 24 18Z" fill="#ffffff"/>' +
+              '<circle cx="24" cy="33.2" r="2.1" fill="#ffffff"/>' +
+            '</svg>' +
+          '</div>' +
+          '<div class="mm-splash-brand">MaMind</div>' +
+          '<div class="mm-splash-sub">Manage &amp; Remind</div>' +
+        '</div>' +
+        '<div class="mm-splash-credit">Developed by Ugga TM&#39;25053</div>' +
+      '</div>';
+
+    const attach = () => {
+      if (window._mmSkipSplash || $('mm-splash-2d')) return;
+      document.body.appendChild(splash);
+      // Total duration = 1,400ms (920ms showcase + 480ms Silk-to-Hero morph)
+      setTimeout(() => {
+        const card = $('mmSplashCard');
+        if (!card || !splash.isConnected) return;
+        const heroEl = document.querySelector('.feature.mm-hero-dynamic');
+        if (heroEl) {
+          const rect = heroEl.getBoundingClientRect();
+          if (rect.width > 120 && rect.height > 80 && rect.top >= 0 && rect.top < window.innerHeight) {
+            card.style.position = 'fixed';
+            card.style.left = rect.left + 'px';
+            card.style.top = rect.top + 'px';
+            card.style.width = rect.width + 'px';
+            card.style.height = rect.height + 'px';
+            card.style.borderRadius = getComputedStyle(heroEl).borderRadius || '23px';
+          }
+        }
+        splash.classList.add('is-morphing');
+        setTimeout(() => {
+          splash.remove();
+          if (typeof mmCheckStartupPermissions === 'function') mmCheckStartupPermissions();
+        }, 480);
+      }, 920);
+    };
+
+    if (document.body) attach();
+    else document.addEventListener('DOMContentLoaded', attach, { once: true });
+  } catch {}
+})();
+
+// First-Launch Mandatory Permissions Prompt (APK + Web)
+let mmPermModalDismissed = false;
+function mmCheckStartupPermissions() {
+  try {
+    if (mmPermModalDismissed || dlg.open || $('mm-voice-overlay') || location.search.includes('popup=1')) return;
+    if (typeof nativeMode !== 'undefined' && nativeMode && typeof Device !== 'undefined') {
+      const p = JSON.parse(Device.accessStatus() || '{}');
+      const missingCore = !p.notifications || !p.microphone || !p.location;
+      const missingSys = !p.exact || !p.full;
+      if (!missingCore && !missingSys) return;
+      if (sessionStorage.getItem('mm_perm_prompted') === '1') return;
+      sessionStorage.setItem('mm_perm_prompted', '1');
+      mmOpenStartupPermSheet(p);
+      return;
+    }
+    // Web onboarding (only once if notifications not yet granted)
+    if (typeof Notification !== 'undefined' && Notification.permission === 'default' && !fetchLocal('mm_web_perm_seen', false)) {
+      writeLocal('mm_web_perm_seen', true);
+      openSheet(
+        sheetTitle('Aktifkan izin MaMind') +
+        '<div class="mm-perm-onboard stack">' +
+          '<div class="settingsRow"><b>Notifikasi</b>' + btn('Izinkan', 'mmReqNotif', 'chip') + '</div>' +
+          '<div class="settingsRow"><b>Mikrofon</b>' + btn('Izinkan', 'mmReqMic', 'chip') + '</div>' +
+          '<div class="settingsRow"><b>Lokasi GPS</b>' + btn('Deteksi', 'mmSholatGPS', 'chip') + '</div>' +
+        '</div>' +
+        btn('Nanti saja', 'mmSkipPerms', 'secondary')
+      );
+    }
+  } catch {}
+}
+
+function mmOpenStartupPermSheet(p) {
+  const needsRuntime = !p.notifications || !p.microphone || !p.location;
+  const row = (lbl, ok, key) =>
+    '<div class="settingsRow"><b>' + lbl + '</b>' +
+      btn(ok ? 'Aktif' : 'Aktifkan', 'permission', 'chip', 'data-val="' + key + '" ' + (ok ? 'disabled' : '')) +
+    '</div>';
+  openSheet(
+    sheetTitle('Siapkan izin MaMind') +
+    (needsRuntime ? btn('Izinkan Semua', 'mmReqAllPerms', 'primary') : '') +
+    '<div id="mmStartupPerms" class="mm-perm-onboard">' +
+      row('Notifikasi', p.notifications, 'notifications') +
+      row('Mikrofon', p.microphone, 'microphone') +
+      row('Lokasi GPS', p.location, 'location') +
+      row('Alarm tepat waktu', p.exact, 'exact') +
+      row('Layar penuh', p.full, 'full') +
+    '</div>' +
+    btn('Selesai', 'mmSkipPerms', 'secondary')
+  );
+}
+
+window.mmPermsUpdated = function() {
+  try {
+    if ($('permissions') && typeof permissions === 'function') {
+      permissions();
+      return;
+    }
+    if ($('mmStartupPerms') && typeof Device !== 'undefined') {
+      const p = JSON.parse(Device.accessStatus() || '{}');
+      if (p.notifications && p.microphone && p.location && p.exact && p.full) {
+        closeSheet();
+        notify('Semua izin aktif.');
+      } else {
+        mmOpenStartupPermSheet(p);
+      }
+    }
+  } catch {}
+};
+
+// Trigger permissions check on Web even if splash was already shown in this session
+setTimeout(() => {
+  if (!$('mm-splash-2d')) mmCheckStartupPermissions();
+}, 1700);
+
+// Pull-to-Refresh Sync on Home (Opsi 2 — zero top-right icons)
+(function mmSetupPullToRefresh() {
+  let startY = 0, pulling = false, armed = false, pill = null;
+
+  function ensurePill() {
+    if (pill && pill.isConnected) return pill;
+    pill = document.createElement('div');
+    pill.id = 'mm-ptr-pill';
+    pill.innerHTML = ic('Cloud') + ' <span id="mmPtrTxt">Tarik untuk sinkron</span>';
+    document.body.appendChild(pill);
+    return pill;
+  }
+
+  document.addEventListener('touchstart', e => {
+    if (tab !== 'home' || dlg.open || $('mm-voice-overlay') || window.scrollY > 2) return;
+    if (e.touches && e.touches.length === 1) {
+      startY = e.touches[0].clientY;
+      pulling = true;
+      armed = false;
+    }
+  }, { passive: true });
+
+  document.addEventListener('touchmove', e => {
+    if (!pulling || !e.touches || !e.touches.length) return;
+    const dy = e.touches[0].clientY - startY;
+    if (dy <= 14 || window.scrollY > 2) {
+      if (pill) pill.classList.remove('show', 'armed');
+      armed = false;
+      return;
+    }
+    const p = ensurePill();
+    const clamped = Math.min(72, dy * 0.45);
+    p.style.transform = 'translate(-50%, ' + clamped.toFixed(0) + 'px)';
+    p.classList.add('show');
+    const nowArmed = dy >= 78;
+    if (nowArmed !== armed) {
+      armed = nowArmed;
+      if (armed && typeof mmHaptic === 'function') mmHaptic('tick');
+      p.classList.toggle('armed', armed);
+      const t = $('mmPtrTxt');
+      if (t) t.textContent = armed ? 'Lepas untuk sinkron' : 'Tarik untuk sinkron';
+    }
+  }, { passive: true });
+
+  document.addEventListener('touchend', () => {
+    if (!pulling) return;
+    pulling = false;
+    if (armed && pill) {
+      const t = $('mmPtrTxt');
+      if (t) t.textContent = 'Menyinkronkan…';
+      pill.style.transform = 'translate(-50%, 44px)';
+      mmRunManualSync();
+      setTimeout(() => {
+        if (pill) { pill.classList.remove('show', 'armed'); pill.style.transform = ''; }
+      }, 950);
+    } else if (pill) {
+      pill.classList.remove('show', 'armed');
+      pill.style.transform = '';
+    }
+    armed = false;
+  }, { passive: true });
+})();
+
+function mmRunManualSync() {
+  if (typeof mmHaptic === 'function') mmHaptic('tick');
+  if (typeof mmSyncNativeSchedules === 'function') mmSyncNativeSchedules();
+  if (typeof hosted !== 'undefined' && hosted) {
+    try {
+      if (typeof syncNow === 'function') syncNow();
+      else if (typeof scheduleSync === 'function') scheduleSync(0);
+    } catch {}
+    notify('Menyinkronkan data…');
+  } else {
+    render();
+    notify('Tampilan diperbarui.');
+  }
+}
+
+Object.assign(deskActions, {
+  mmManualSync: mmRunManualSync,
+  mmReqAllPerms: () => {
+    if (window.MaMindNative && typeof window.MaMindNative.requestAllPermissions === 'function') {
+      window.MaMindNative.requestAllPermissions();
+    } else if (typeof permissions === 'function') {
+      permissions();
+    }
+  },
+  mmSkipPerms: () => {
+    mmPermModalDismissed = true;
+    closeSheet();
+  },
+  mmOpenAssistant: () => {
+    if (window.MaMindNative && typeof window.MaMindNative.openAssistantSettings === 'function') {
+      window.MaMindNative.openAssistantSettings();
+    } else {
+      notify('Buka Setelan HP -> Aplikasi Default -> Asisten Digital -> pilih MaMind.');
+    }
+  }
+});

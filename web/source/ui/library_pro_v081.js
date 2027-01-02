@@ -640,12 +640,12 @@ function profileSettingsPage() {
         '<span class="mm-avatar-lg">' + safe(initials) + '</span>' +
         '<div class="grow">' +
           '<h2>' + safe(name) + '</h2>' +
-          '<p class="hint" style="margin:2px 0 0">' + (hosted ? 'Akun Google' : 'Mode Lokal · ' + deviceName) + '</p>' +
+          '<p class="hint" style="margin:2px 0 0">' + (hosted ? 'Tersinkron · Akun Google' : 'Mode Lokal · ' + deviceName) + '</p>' +
         '</div>' +
       '</div>' +
       '<div class="mm-head-actions">' +
+        (hosted ? btn(ic('Cloud') + ' Sinkron', 'mmManualSync', 'mm-pill-btn active') : btn(ic('Cloud') + ' Masuk', 'account', 'mm-pill-btn active')) +
         btn(ic('Pencil') + ' Nama', 'renameMe', 'mm-pill-btn') +
-        btn(ic('Cloud') + ' Akun', 'account', 'mm-pill-btn active') +
       '</div>' +
     '</section>' +
 
@@ -656,27 +656,16 @@ function profileSettingsPage() {
     '</div>' +
 
     '<section class="card">' +
-      '<div class="sectionhead"><h2>Riwayat & Statistik</h2></div>' +
-      '<div class="menu">' +
-        menuRow('HistoryClock', 'Riwayat & arsip', doneCount + ' selesai', 'mmOpenHistory', 'done') +
-        menuRow('ListLines', 'Statistik', '', 'stats') +
-      '</div>' +
-    '</section>' +
-
-    '<section class="card">' +
       '<div class="sectionhead"><h2>Pengaturan</h2></div>' +
       '<div class="menu settingsMenu">' +
-        menuRow('Palette', 'Warna & tampilan', accentLabel, 'palettePanel') +
-        menuRow('Adjust', 'Atur beranda', '', 'arrange') +
+        menuRow('Palette', 'Tampilan & Beranda', accentLabel, 'prefMenu', 'look') +
+        menuRow('AlarmClock', 'Alarm, Suara & Getaran', '', 'prefMenu', 'alarms') +
         menuRow('MoonStar', 'Sholat 5 Waktu', sholatCity, 'mmSholatSettings') +
-        menuRow('Music', 'Nada dering & suara', '', 'mmToneStudio') +
-        menuRow('AlarmClock', 'Alarm & pengingat', '', 'prefMenu', 'alarms') +
-        menuRow('Layers', 'Kelompok & agenda', '', 'prefMenu', 'agenda') +
-        menuRow('Stopwatch', 'Timer belajar', '', 'openClock') +
-        menuRow('Bell', nativeMode ? 'Izin & uji alarm' : 'Izin & uji layar', '', 'permissions') +
-        menuRow('BriefcaseBusiness', 'Data & cadangan', '', 'prefMenu', 'data') +
+        menuRow('Layers', 'Kategori & Riwayat', doneCount ? doneCount + ' selesai' : '', 'prefMenu', 'agenda') +
+        menuRow('Bell', 'Izin & Uji Pengingat', '', 'permissions') +
+        menuRow('Cloud', 'Akun & Data', hosted ? 'Google' : 'Lokal', 'prefMenu', 'data') +
       '</div>' +
-      '<p class="version" style="margin-top:14px">' + btn('MaMind v1.0', 'about', 'link') + '</p>' +
+      '<p class="version" style="margin-top:14px">' + btn('MaMind v1.0.5', 'about', 'link') + '</p>' +
     '</section>' +
   '</div>';
 }

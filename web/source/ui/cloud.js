@@ -1,7 +1,7 @@
 // Keep the access token only in the active page. Drive is the source for file metadata and content.
 const gdBase='https://www.googleapis.com',gdFolder='application/vnd.google-apps.folder';
 const gdFields='id,name,description,parents,mimeType,size,modifiedTime,version,trashed,explicitlyTrashed,properties,webViewLink,ownedByMe,shared,capabilities(canEdit,canShare,canTrash,canAddChildren,canDownload)';
-let driveView='',gdHere='',gdToken='',gdBusy=false,gdList=[],gdQuery='',gdTrash=false,gdError='',gdLoaded=false;
+let driveView='',gdHere='',gdToken='',gdBusy=false,gdList=[],gdQuery='',gdTrash=false,gdError='',gdLoaded=false,gdAutoTried=false,gdConnectingSilent=false;
 const gdBy=id=>gdList.find(x=>x.id===id),gdParent=f=>f?.parents?.[0]||'',gdIsDir=f=>f?.mimeType===gdFolder;
 const gdRoot=()=>gdList.find(x=>x.ownedByMe&&x.properties?.root==='1'&&!x.trashed&&gdIsDir(x));
 const gdStyle=f=>({name:f.name,tint:f.properties?.tint,symbol:f.properties?.symbol,note:f.description});
@@ -54,19 +54,61 @@ async function gdLoad(){
  gdList=rows;gdLoaded=true;
  if(!gdBy(gdHere)||gdHidden(gdBy(gdHere)))gdHere=''
 }
+async function gdAcquireSilentToken(){
+ if(!hosted||typeof firebaseSession==='undefined'||!firebaseSession)return '';
+ if(typeof firebaseSession.driveTokenSilent==='function'){
+  try{
+   const tok=await firebaseSession.driveTokenSilent();
+   if(tok)return tok;
+  }catch{}
+ }
+ // On Android APK, Identity AuthorizationClient.authorize() returns token silently once user granted access!
+ if(typeof nativeMode!=='undefined'&&nativeMode&&localStorage.getItem('mm_drive_connected')==='1'&&typeof firebaseSession.driveToken==='function'){
+  try{
+   const tok=await firebaseSession.driveToken();
+   if(tok)return tok;
+  }catch{}
+ }
+ return '';
+}
 async function gdConnect(){
  if(!hosted)return accountPanel();
  if(!gdToken)gdToken=await firebaseSession.driveToken();
+ if(gdToken)try{localStorage.setItem('mm_drive_connected','1')}catch{}
  await gdLoad()
 }
+async function gdAutoConnectIfPossible(){
+ if(!hosted||gdToken&&gdLoaded||gdBusy||gdConnectingSilent)return;
+ gdConnectingSilent=true;gdAutoTried=true;gdBusy=true;gdError='';gdRefreshUI();
+ try{
+  const tok=await gdAcquireSilentToken();
+  if(tok){
+   gdToken=tok;
+   try{localStorage.setItem('mm_drive_connected','1')}catch{}
+   await gdLoad();
+  }
+ }catch{}finally{
+  gdConnectingSilent=false;gdBusy=false;gdRefreshUI();
+ }
+}
+// Background silent pre-connect shortly after login so Drive opens instantaneously
+setTimeout(()=>{
+ try{
+  if(hosted&&!gdToken&&!gdAutoTried&&(localStorage.getItem('mm_drive_connected')==='1'||typeof firebaseSession?.driveTokenSilent==='function')){
+   gdAutoConnectIfPossible();
+  }
+ }catch{}
+},1800);
 
 function storageTabs(){
  return '<div class="gdTabs" role="group" aria-label="Penyimpanan">'+[['','Perangkat'],['mine','Drive Saya'],['space','Drive Akademik Ugga']].map(([id,label])=>chip(label,'driveTab',id,id===driveView)).join('')+'</div>'
 }
 function driveTab(id){
- if(gdBusy)return notify('Tunggu proses Drive selesai.');
+ if(gdBusy&&!gdConnectingSilent)return notify('Tunggu proses Drive selesai.');
  driveView=id;gdHere='';gdQuery='';gdTrash=false;gdError='';gdRefreshUI();
- if(id&&gdToken)driveJob(gdLoad);else if(id&&hosted&&typeof firebaseSession!=='undefined'&&firebaseSession?.driveTokenSilent){driveJob(async()=>{const tok=await firebaseSession.driveTokenSilent();if(tok){gdToken=tok;await gdLoad()}})}
+ if(!id)return;
+ if(gdToken)driveJob(gdLoad);
+ else if(hosted)gdAutoConnectIfPossible();
 }
 function gdGo(id){
  gdHere=id;gdTrash=false;gdQuery='';if(dlg.open)closeSheet();gdRefreshUI();window.scrollTo(0,0)
@@ -100,7 +142,13 @@ function cloudView(){
  const ready=gdToken&&gdLoaded,canAdd=!here||gdWritable(here);
  const status=(gdBusy?'<p class="gdStatus" role="status">Memproses Drive…</p>':'')+(gdError?'<p class="gdStatus" role="alert">'+safe(gdError)+'</p>':'');
  const head='<div class="intro"><div><h1>Library</h1>'+btn(ic('Cloud')+' '+safe(hosted?firebaseSession.name:'Profil lokal'),'account','cloudLink')+'</div>'+(ready?btn('Perbarui','gdReload','secondary'):'')+'</div>'+storageTabs()+status;
- if(!ready)return head+'<section class="gdWelcome">'+ic(space?'BookOpen':'Cloud')+'<h2>'+(space?'Drive Akademik Ugga':'Drive Saya')+'</h2>'+hint(space?'Susun materi per semester, undang pengelola dan bagikan tautan baca. Ruang baru bersifat pribadi.':'Unggah dari HP dan buka di laptop dengan akun yang sama. Hanya berkas yang diberi akses ke MaMind yang bisa dibaca aplikasi.')+btn(hosted?'Hubungkan Google Drive':'Masuk dengan Google',hosted?'gdReload':'account','primary')+hint('Berkas lama tetap di Perangkat. Pilih ⋯ lalu Salin ke Drive untuk memindahkannya ke cloud tanpa menghapus sumber.')+'</section>';
+ if(!ready){
+  if(hosted&&!gdAutoTried&&!gdBusy){setTimeout(gdAutoConnectIfPossible,30)}
+  if(gdBusy||gdConnectingSilent){
+   return head+'<section class="gdWelcome">'+ic(space?'BookOpen':'Cloud')+'<h2>Menghubungkan Drive…</h2>'+hint('Memuat berkas Google Drive secara otomatis.')+'</section>';
+  }
+  return head+'<section class="gdWelcome">'+ic(space?'BookOpen':'Cloud')+'<h2>'+(space?'Drive Akademik Ugga':'Drive Saya')+'</h2>'+hint(space?'Susun materi per semester dan bagikan tautan baca.':'Unggah dari HP dan buka di laptop dengan akun yang sama.')+btn(hosted?'Hubungkan Google Drive':'Masuk dengan Google',hosted?'gdReload':'account','primary')+'</section>';
+ }
  return head+'<div class="gdBar">'+(here||gdTrash?btn(ic('ChevronLeft')+' Kembali','driveBack','link'):'')+'<h2>'+safe(gdTrash?'Sampah Drive':here?gdPath(here).map(x=>x.name).join(' / '):space?'Drive Akademik Ugga':'MaMind')+'</h2>'+(here&&!gdTrash?btn(ic('More'),'gdMenu','iconbtn',valAttr(gdHere)+' aria-label="Opsi folder aktif"'):'')+'</div>'+
  (!gdTrash?'<label class="searchDoc">'+ic('Search')+'<input id="gdQuery" type="search" autocomplete="off" placeholder="Cari di '+(here?'folder ini':space?'Drive Akademik Ugga':'Drive Saya')+'" value="'+safe(gdQuery)+'"></label>'+
  '<div class="gdBar">'+(canAdd?btn(ic('Plus')+(top?' Buat ruang':' Folder'),'gdNew','secondary')+(!top?btn(ic('Upload')+' Unggah','gdUpload','primary'):''):'')+btn('Sampah','gdBin','link')+'</div>'+

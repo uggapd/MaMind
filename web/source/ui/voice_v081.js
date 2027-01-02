@@ -1,4 +1,4 @@
-/* MaMind v1.0.1 — Smart Voice v2.1 (Dropdown Kategori, Native Speech Fallback, Clean UI) */
+/* MaMind v1.0.5 — Smart Voice Engine v3.0 (Time-Anchor To-Do, Continuous To-Do Mic, 7 Gap Fixes) */
 const MM_GROUP_KEYWORDS = {
   akademik: [
     'kerpok', 'kerkom', 'tubes', 'praktikum', 'kuis', 'ujian', 'uts', 'uas', 'nugas', 'kuliah',
@@ -18,7 +18,7 @@ const MM_GROUP_KEYWORDS = {
 };
 
 function mmGuessGroupId(text) {
-  const low = text.toLowerCase();
+  const low = String(text || '').toLowerCase();
   for (const g of visible(catalog)) {
     if (new RegExp('\\b' + wordsFor(g.name) + '\\b', 'i').test(low)) return g.id;
   }
@@ -63,6 +63,10 @@ function mmIndonesianWordsToDigits(raw) {
 
 function mmNormalizeCasualIndonesian(raw) {
   let s = mmIndonesianWordsToDigits(String(raw || '').trim().replace(/\s+/g, ' '));
+  // STT typo fixes (e.g., "male am" -> "malam", "malem" -> "malam")
+  s = s.replace(/\bmale\s*am\b|\bmalem\b|\bmal[ae]m\b/gi, 'malam');
+  s = s.replace(/\bpagi\s+am\b/gi, 'pagi');
+  s = s.replace(/\bsore\s+pm\b/gi, 'sore');
   s = s.replace(/\bseminggu\s+lagi\b/gi, '1 minggu lagi');
   s = s.replace(/\bsebulan\s+lagi\b/gi, '1 bulan lagi');
   s = s.replace(/\bsehari\s+lagi\b/gi, '1 hari lagi');
@@ -74,7 +78,6 @@ function mmNormalizeCasualIndonesian(raw) {
   s = s.replace(/\bsetengah\s+jam\b/gi, '30 menit');
   s = s.replace(/\bseperempat\s+jam\b/gi, '15 menit');
   s = s.replace(/\b(\d{1,3})\s*mnt\b/gi, '$1 menit');
-  s = s.replace(/\bmalem\b/gi, 'malam');
   s = s.replace(/\bmalam minggu\b/gi, 'hari sabtu jam 20.00');
   s = s.replace(/\bmalam jum'?at\b/gi, 'hari kamis jam 20.00');
   s = s.replace(/\bsubuh\b/gi, m => /habis|ba'?da|sebelum|sholat/i.test(s) ? m : 'pagi');
@@ -102,17 +105,23 @@ function mmParseClockToken(hRaw, mRaw, setengah, period, lastHour24) {
   let m = mRaw ? Number(mRaw) : 0;
   if (setengah) { h = (h + 23) % 24; m = 30; }
   const p = (period || '').toLowerCase();
-  if (p === 'malam' || p === 'sore') { if (h < 12) h += 12; }
-  else if (p === 'siang') { if (h >= 1 && h <= 5) h += 12; }
-  else if (p === 'pagi' || p === 'subuh') { if (h === 12) h = 0; }
-  else if (lastHour24 !== null && h <= 12) {
-    if (h < lastHour24 && h + 12 >= lastHour24 && h + 12 <= 23) h += 12;
+  if (p === 'malam') {
+    if (h === 12) h = 0; // 12 malam = 00:00
+    else if (h >= 1 && h < 12) h += 12;
+  } else if (p === 'sore') {
+    if (h >= 1 && h < 12) h += 12;
+  } else if (p === 'siang') {
+    if (h >= 1 && h <= 5) h += 12;
+  } else if (p === 'pagi' || p === 'subuh') {
+    if (h === 12) h = 0;
+  } else if (lastHour24 !== null && h <= 12) {
+    if (h === 12 && lastHour24 >= 18) h = 0;
+    else if (h < lastHour24 && h + 12 >= lastHour24 && h + 12 <= 23) h += 12;
   }
   return { h: Math.max(0, Math.min(23, h)), m: Math.max(0, Math.min(59, m)) };
 }
 
 function mmExtractRelativeAndNatural(text) {
-  // IMPORTANT: Use real local Date() — wallClock() in core.js is already UTC-shifted (+7h in WIB)!
   const now = new Date();
   let work = text;
   let relDate = null;
@@ -188,6 +197,13 @@ function mmExtractRelativeAndNatural(text) {
       work = work.replace(mKurang[0], ' ');
     }
   }
+  if (!relTime) {
+    const m12Mal = /\b(?:jam|pukul)\s*12(?:[.:]00)?\s*malam\b/i.exec(work);
+    if (m12Mal) {
+      relTime = '00:00';
+      work = work.replace(m12Mal[0], ' ');
+    }
+  }
 
   const monthMap = {
     januari: 1, jan: 1, februari: 2, feb: 2, maret: 3, mar: 3, april: 4, apr: 4,
@@ -220,7 +236,7 @@ function mmExtractRelativeAndNatural(text) {
   return { work: work.replace(/\s+/g, ' ').trim(), relDate, relTime, guardNote };
 }
 
-function mmApplyFutureGuard(isoDate, existingNote = '') {
+function mmApplyFutureGuard(isoDate, existingNote = '', timeStr = '', hasExplicitDate = false) {
   if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return { date: isoDate, guardNote: existingNote };
   const now = new Date();
   const todayMid = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -239,10 +255,20 @@ function mmApplyFutureGuard(isoDate, existingNote = '') {
     dt.setFullYear(dt.getFullYear() + 1);
     note = note || ('Digeser ke ' + dt.getFullYear());
   }
+  // Same-Day Rollover: if no explicit date was spoken and clock already passed today, shift to tomorrow!
+  if (!hasExplicitDate && timeStr && /^\d{2}:\d{2}$/.test(timeStr) && mmFormatIsoDate(dt) === mmFormatIsoDate(now)) {
+    const [hh, mm] = timeStr.split(':').map(Number);
+    const targetMin = hh * 60 + mm;
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    if (targetMin <= nowMin) {
+      dt.setDate(dt.getDate() + 1);
+      note = note || 'Otomatis digeser ke besok';
+    }
+  }
   return { date: mmFormatIsoDate(dt), guardNote: note };
 }
 
-function mmCleanSpokenTitle(rawTitle, intent, original) {
+function mmCleanSpokenTitle(rawTitle, intent, original, place = '') {
   let title = String(rawTitle || '').trim();
   const leadRe = /^(?:(?:tolong|coba|nanti|entar|ntar|sebentar)\s+|(?:ingetin|ingatkan|bangunin|bangunkan|catat(?:kan)?|jadwalkan|pasang(?:kan)?\s+alarm|setel\s+alarm|buat(?:kan)?\s+(?:agenda|alarm|jadwal)|tambah(?:kan)?\s+(?:agenda|alarm|jadwal))\s+|(?:aku|saya|gw|gue|kita)\s+|(?:mau|ingin|pengen|pingin|bakal|akan|punya|harus|perlu|ada)\s+|(?:buat|untuk|kalau|kalo|dong|ya|nih|deh)\s+)+/i;
   let prev = '';
@@ -250,8 +276,14 @@ function mmCleanSpokenTitle(rawTitle, intent, original) {
     prev = title;
     title = title.replace(leadRe, '').trim();
   }
+  // Remove duplicate "di <place>" from title when place was already extracted
+  if (place) {
+    const escapedPlace = place.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const stripped = title.replace(new RegExp('\\bdi\\s+' + escapedPlace + '\\b', 'i'), ' ').replace(/\s+/g, ' ').trim();
+    if (stripped.length >= 2) title = stripped;
+  }
   title = title
-    .replace(/\b(?:tiap hari|setiap hari|rutin|wajib|urgent|nanti\s+(?:pagi|siang|sore|malam)|malam\s+ini|hari\s+ini|besok|lusa)\b/gi, ' ')
+    .replace(/\b(?:tiap hari|setiap hari|rutin|wajib|urgent|nanti\s+(?:pagi|siang|sore|malam)|malam\s+ini|hari\s+ini|besok\s+lusa|besok|lusa)\b/gi, ' ')
     .replace(/^[\s,.:;-]+|[\s,.:;-]+$/g, '')
     .replace(/\s+/g, ' ')
     .trim();
@@ -259,51 +291,136 @@ function mmCleanSpokenTitle(rawTitle, intent, original) {
   return title.charAt(0).toLocaleUpperCase('id') + title.slice(1);
 }
 
-function mmParseBatchTodos(raw) {
-  const cleaned = mmNormalizeCasualIndonesian(raw)
-    .replace(/^(?:tambah(?:kan)?|buat(?:kan)?|catat)\s+(?:to[\s-]?do(?:\s+list)?\s*)/i, '')
-    .replace(/^hari ini\s+/i, '');
+/* Time-Anchor Batch To-Do Parser v3.0 — handles arbitrary long spoken plans with/without connectors */
+const MM_TODO_CONN_SRC = '(?:\\b(?:dilanjutkan(?:\\s+dengan)?|dilanjut(?:\\s+dengan)?|lanjut(?:\\s+dengan)?|habis\\s+itu|setelah\\s+itu|sesudah\\s+itu|kemudian|lalu|terus|trus)\\b|,)';
+const MM_TODO_CONN_RE = new RegExp(MM_TODO_CONN_SRC, 'i');
 
-  const parts = cleaned
-    .split(/\s*(?:,\s*(?=(?:jam|pukul|terus|lalu|habis itu|kemudian|setelah itu))|\b(?:lalu|terus|habis itu|kemudian|setelah itu)\b)\s*/i)
-    .map(x => x.trim())
-    .filter(Boolean);
+function mmCleanTodoSegmentTitle(txt) {
+  let s = String(txt || '').trim();
+  s = s.replace(new RegExp('^(?:' + MM_TODO_CONN_SRC + '|\\s)+', 'i'), '');
+  s = s.replace(new RegExp('(?:' + MM_TODO_CONN_SRC + '|\\s)+$', 'i'), '');
+  s = s.replace(/^(?:(?:hari\s+ini|besok\s+lusa|besok|lusa)\s*(?:pagi|siang|sore|malam|subuh)?\s*)+/i, '');
+  const lead = /^(?:(?:aku|saya|gw|gue|kita|nanti|entar|ntar|mau|ingin|pengen|pingin|akan|bakal|rencananya|buat|untuk|dan|terus|lalu)\s+)+/i;
+  let prev = '';
+  while (s !== prev) {
+    prev = s;
+    s = s.replace(lead, '').trim();
+  }
+  s = s.replace(/\s+(?:aku|saya|mau|ingin|lalu|terus|dan)$/i, '');
+  s = s.replace(/^[\s,.:;-]+|[\s,.:;-]+$/g, '').replace(/\s+/g, ' ').trim();
+  if (!s) return '';
+  return s.charAt(0).toLocaleUpperCase('id') + s.slice(1);
+}
+
+function mmParseBatchTodos(raw) {
+  let s = mmNormalizeCasualIndonesian(raw)
+    .replace(/^(?:tambah(?:kan)?|buat(?:kan)?|catat)\s+(?:to[\s-]?do(?:\s+list)?\s*)/i, '')
+    .trim();
+
+  let dayOffset = 0;
+  if (/^(?:besok\s+lusa|lusa)\b/i.test(s)) dayOffset = 2;
+  else if (/^besok\b/i.test(s)) dayOffset = 1;
+
+  let initPeriod = '';
+  const mIntro = /^(?:(?:hari\s+ini|besok\s+lusa|besok|lusa)\s+)?(pagi|siang|sore|malam|subuh)\b/i.exec(s);
+  if (mIntro) initPeriod = mIntro[1].toLowerCase();
+
+  s = s.replace(/^(?:(?:hari\s+ini|besok\s+lusa|besok|lusa)\s*(?:pagi|siang|sore|malam|subuh)?\s*)+/i, '').trim();
+
+  const targetDateObj = new Date();
+  targetDateObj.setDate(targetDateObj.getDate() + dayOffset);
+  const targetIsoDate = mmFormatIsoDate(targetDateObj);
+
+  const TIME_RE = /(?:jam|pukul)\s+(setengah\s+)?(\d{1,2})(?:[.:](\d{2}))?\s*(pagi|siang|sore|malam|subuh)?(?:\s*(?:sampai(?:\s+dengan)?|s\.?d\.?|hingga|-|–)\s*(?:jam|pukul)?\s*(setengah\s+)?(\d{1,2})(?:[.:](\d{2}))?\s*(pagi|siang|sore|malam|subuh)?)?/gi;
+  const matches = [];
+  let m;
+  while ((m = TIME_RE.exec(s)) !== null) matches.push(m);
+
+  if (!matches.length) {
+    const t = mmCleanTodoSegmentTitle(s);
+    return t ? [{ name: t, start: '', end: '', zone: 'WIB', date: targetIsoDate, wakeAlarm: false }] : [];
+  }
+
+  const anchors = [];
+  let lastH = null;
+  for (let idx = 0; idx < matches.length; idx++) {
+    const tm = matches[idx];
+    const sSet = !!tm[1], sH = tm[2], sM = tm[3], sP = tm[4] || '';
+    const eSet = !!tm[5], eH = tm[6], eM = tm[7], eP = tm[8] || '';
+
+    const effSP = sP || (idx === 0 ? initPeriod : '');
+    let st = mmParseClockToken(sH, sM, sSet, effSP, lastH);
+    if (eH && !sP && /^(?:sore|malam)$/i.test(eP) && st.h < 12 && lastH !== null && lastH >= 12) {
+      st.h += 12;
+    }
+    lastH = st.h;
+    const startStr = mmPad2(st.h) + ':' + mmPad2(st.m);
+    let endStr = '';
+    if (eH) {
+      let et = mmParseClockToken(eH, eM, eSet, eP, lastH);
+      if (!eP && Number(eH) < 12 && et.h < st.h && et.h + 12 >= st.h && et.h + 12 <= 23) {
+        et.h += 12;
+      }
+      lastH = et.h;
+      endStr = mmPad2(et.h) + ':' + mmPad2(et.m);
+    }
+    anchors.push({
+      startPos: tm.index,
+      endPos: tm.index + tm[0].length,
+      start: startStr,
+      end: endStr,
+      title: ''
+    });
+  }
+
+  const gaps = [s.slice(0, anchors[0].startPos)];
+  for (let i = 0; i < anchors.length - 1; i++) {
+    gaps.push(s.slice(anchors[i].endPos, anchors[i + 1].startPos));
+  }
+  gaps.push(s.slice(anchors[anchors.length - 1].endPos));
+
+  const g0 = mmCleanTodoSegmentTitle(gaps[0]);
+  if (g0) anchors[0].title = g0;
+
+  for (let i = 1; i < anchors.length; i++) {
+    const rawG = gaps[i].trim();
+    if (!rawG) continue;
+    const cm = MM_TODO_CONN_RE.exec(rawG);
+    if (cm) {
+      const leftPart = mmCleanTodoSegmentTitle(rawG.slice(0, cm.index));
+      const rightPart = mmCleanTodoSegmentTitle(rawG.slice(cm.index + cm[0].length));
+      if (leftPart && !anchors[i - 1].title) anchors[i - 1].title = leftPart;
+      else if (leftPart && !rightPart) {
+        if (!anchors[i - 1].title) anchors[i - 1].title = leftPart;
+        else anchors[i].title = leftPart;
+      }
+      if (rightPart) anchors[i].title = rightPart;
+    } else {
+      const cleaned = mmCleanTodoSegmentTitle(rawG);
+      if (!cleaned) continue;
+      if (!anchors[i - 1].title) anchors[i - 1].title = cleaned;
+      else anchors[i].title = cleaned;
+    }
+  }
+
+  const gk = mmCleanTodoSegmentTitle(gaps[gaps.length - 1]);
+  if (gk) {
+    if (!anchors[anchors.length - 1].title) anchors[anchors.length - 1].title = gk;
+    else anchors[anchors.length - 1].title += ' ' + gk;
+  }
 
   const items = [];
-  let lastH = null;
-
-  for (let clause of parts) {
-    let start = '', end = '';
-    const rangeRe = /(?:jam|pukul)\s+(setengah\s+)?(\d{1,2})(?:[.:](\d{2}))?\s*(pagi|siang|sore|malam)?\s*(?:sampai|s\.?d\.?|-|–|hingga)\s*(?:jam|pukul)?\s*(setengah\s+)?(\d{1,2})(?:[.:](\d{2}))?\s*(pagi|siang|sore|malam)?/i;
-    const singleRe = /(?:jam|pukul)\s+(setengah\s+)?(\d{1,2})(?:[.:](\d{2}))?\s*(pagi|siang|sore|malam|subuh)?/i;
-
-    const rm = rangeRe.exec(clause);
-    if (rm) {
-      const s = mmParseClockToken(rm[2], rm[3], !!rm[1], rm[4], lastH);
-      lastH = s.h;
-      const e = mmParseClockToken(rm[6], rm[7], !!rm[5], rm[8] || rm[4], lastH);
-      lastH = e.h;
-      start = mmPad2(s.h) + ':' + mmPad2(s.m);
-      end = mmPad2(e.h) + ':' + mmPad2(e.m);
-      clause = clause.replace(rm[0], ' ');
-    } else {
-      const sm = singleRe.exec(clause);
-      if (sm) {
-        const s = mmParseClockToken(sm[2], sm[3], !!sm[1], sm[4], lastH);
-        lastH = s.h;
-        start = mmPad2(s.h) + ':' + mmPad2(s.m);
-        clause = clause.replace(sm[0], ' ');
-      }
-    }
-
-    let title = clause
-      .replace(/\b(?:hari ini|aku|saya|mau|akan|ingin|buat|untuk|nanti|terus|lalu)\b/gi, ' ')
-      .replace(/^[\s,.:;-]+|[\s,.:;-]+$/g, '')
-      .replace(/\s+/g, ' ')
-      .trim();
-    if (!title) continue;
-    title = title.charAt(0).toLocaleUpperCase('id') + title.slice(1);
-    items.push({ name: title, start, end, zone: 'WIB', wakeAlarm: /\bbangun\b/i.test(title) && !!start });
+  for (const a of anchors) {
+    if (!a.title) continue;
+    items.push({
+      name: a.title,
+      start: a.start,
+      end: a.end,
+      zone: 'WIB',
+      date: targetIsoDate,
+      dayOffset,
+      wakeAlarm: /\bbangun\b/i.test(a.title) && !!a.start
+    });
   }
   return items;
 }
@@ -312,7 +429,7 @@ function mmSafeParseLine(raw) {
   tick();
   try {
     let text = String(raw || '')
-      .replace(/\bmalem\b/gi, 'malam')
+      .replace(/\bmale\s*am\b|\bmalem\b/gi, 'malam')
       .replace(/\bnanti\s+(pagi|siang|sore|malam)\b/gi, 'hari ini $1')
       .replace(/\b(?:sebentar|ntar)\s+malam\b/gi, 'malam ini')
       .replace(/\b(jam|pukul)\s*(\d+)\s*(?:malam|malem)\s+ini\b/gi, 'hari ini $1 $2 malam')
@@ -327,20 +444,9 @@ function mmSafeParseLine(raw) {
   return { group: null, type: null, date: null, time: null, title: String(raw || '').trim() };
 }
 
-function mmAnalyzeSmartVoice(raw, forcedMode = 'auto') {
-  tick();
-  const original = String(raw || '').trim();
+function mmAnalyzeSingleUtterance(original, forcedMode = 'auto', inheritedDate = '') {
   const norm = mmNormalizeCasualIndonesian(original);
   const low = norm.toLowerCase();
-
-  const hasRange = /(?:jam|pukul)\s+(?:setengah\s+)?\d{1,2}[^\n]{0,18}(?:sampai|s\.?d\.?|-|–|hingga)\s*(?:jam|pukul)?\s*(?:setengah\s+)?\d{1,2}/i.test(norm);
-  const hasMultiClause = /\b(?:lalu|terus|habis itu|kemudian|setelah itu)\b/i.test(norm);
-  const explicitTodo = /\b(?:to[\s-]?do|todo)\b/i.test(low);
-
-  if (forcedMode === 'todo' || explicitTodo || (forcedMode === 'auto' && hasRange && (hasMultiClause || !/\b(?:rapat|kuliah|ujian|deadline|tenggat|ketemu|janji)\b/i.test(low)))) {
-    const batch = mmParseBatchTodos(original);
-    if (batch.length) return { intent: 'todo', items: batch, complete: true, raw: original };
-  }
 
   let workText = norm;
   const prayerTime = mmResolvePrayerOffset(workText);
@@ -368,28 +474,21 @@ function mmAnalyzeSmartVoice(raw, forcedMode = 'auto') {
 
   let intent = forcedMode !== 'auto' ? forcedMode : 'agenda';
   if (forcedMode === 'auto') {
-    if (isWakeOrNap || (isRoutine && !hasAgendaCue)) {
-      intent = 'alarm';
-    }
+    if (isWakeOrNap || (isRoutine && !hasAgendaCue)) intent = 'alarm';
   }
 
   const parsed = mmSafeParseLine(workText);
   const localToday = mmFormatIsoDate(new Date());
-  const rawDate = nat.relDate || parsed.date || localToday;
-  const guarded = mmApplyFutureGuard(rawDate, nat.guardNote);
-  let date = guarded.date || localToday;
+  const hasExplicitDate = !!(nat.relDate || parsed.date || inheritedDate || /\b(?:hari\s+ini|besok|lusa|senin|selasa|rabu|kamis|jumat|sabtu|minggu|tanggal)\b/i.test(low));
+  const rawDate = nat.relDate || parsed.date || inheritedDate || localToday;
   let time = prayerTime ? prayerTime.hhmm : (nat.relTime || parsed.time || '');
 
-  if (intent === 'agenda' && isDeadline && !time) {
-    time = '23:59';
-  }
+  if (intent === 'agenda' && isDeadline && !time) time = '23:59';
 
-  const title = mmCleanSpokenTitle(parsed.title || workText || original, intent, original);
+  const guarded = mmApplyFutureGuard(rawDate, nat.guardNote, time, hasExplicitDate);
+  const date = guarded.date || localToday;
+  const title = mmCleanSpokenTitle(parsed.title || workText || original, intent, original, place);
   const groupId = intent === 'agenda' ? (parsed.group || mmGuessGroupId(original)) : '';
-
-  if (forcedMode === 'auto' && intent === 'agenda' && !time && !isDeadline && !nat.relDate && !parsed.date) {
-    return { intent: 'todo', items: [{ name: title, start: '', end: '', zone: 'WIB' }], complete: true, raw: original };
-  }
 
   const dayMap = { minggu: 0, senin: 1, selasa: 2, rabu: 3, kamis: 4, jumat: 5, sabtu: 6 };
   const days = [];
@@ -397,14 +496,12 @@ function mmAnalyzeSmartVoice(raw, forcedMode = 'auto') {
     if (new RegExp('\\b' + dn + '\\b', 'i').test(low)) days.push(idx);
   }
 
-  const isAllDay = intent === 'agenda' && !time;
-
   return {
     intent,
     title,
     date,
     time: time || '',
-    allDay: isAllDay,
+    allDay: intent === 'agenda' && !time,
     guardNote: guarded.guardNote || '',
     groupId,
     priority,
@@ -417,25 +514,107 @@ function mmAnalyzeSmartVoice(raw, forcedMode = 'auto') {
   };
 }
 
+function mmAnalyzeSmartVoice(raw, forcedMode = 'auto') {
+  tick();
+  const original = String(raw || '').trim();
+  const norm = mmNormalizeCasualIndonesian(original);
+  const low = norm.toLowerCase();
+
+  const hasRange = /(?:jam|pukul)\s+(?:setengah\s+)?\d{1,2}[^\n]{0,18}(?:sampai|s\.?d\.?|-|–|hingga)\s*(?:jam|pukul)?\s*(?:setengah\s+)?\d{1,2}/i.test(norm);
+  const hasMultiClause = MM_TODO_CONN_RE.test(norm);
+  const explicitTodo = /\b(?:to[\s-]?do|todo)\b/i.test(low);
+
+  if (forcedMode === 'todo' || explicitTodo || (forcedMode === 'auto' && hasRange && (hasMultiClause || !/\b(?:rapat|kuliah|ujian|deadline|tenggat|ketemu|janji)\b/i.test(low)))) {
+    const batch = mmParseBatchTodos(original);
+    if (batch.length) return { intent: 'todo', items: batch, complete: true, raw: original };
+  }
+
+  // Multi-agenda splitter (e.g. "Besok rapat jam 10 pagi lalu jam 2 siang praktikum")
+  if ((forcedMode === 'agenda' || forcedMode === 'auto') && hasMultiClause && !hasRange) {
+    const parts = norm.split(/\s*(?:\b(?:lalu|terus|kemudian|habis itu|setelah itu|dilanjutkan dengan)\b)\s*/i).map(x => x.trim()).filter(Boolean);
+    if (parts.length >= 2) {
+      const first = mmAnalyzeSingleUtterance(parts[0], forcedMode === 'auto' ? 'agenda' : forcedMode);
+      const subItems = [first];
+      for (let i = 1; i < parts.length; i++) {
+        const nextItem = mmAnalyzeSingleUtterance(parts[i], forcedMode === 'auto' ? 'agenda' : forcedMode, first.date);
+        if (nextItem.title) subItems.push(nextItem);
+      }
+      if (subItems.length >= 2 && subItems.every(x => x.intent === 'agenda' && x.time)) {
+        return { intent: 'multi_agenda', items: subItems, complete: true, raw: original };
+      }
+    }
+  }
+
+  const single = mmAnalyzeSingleUtterance(original, forcedMode);
+  if (forcedMode === 'auto' && single.intent === 'agenda' && !single.time && !/\b(?:deadline|tenggat|hari\s+ini|besok|lusa|senin|selasa|rabu|kamis|jumat|sabtu|minggu|tanggal)\b/i.test(low)) {
+    return { intent: 'todo', items: [{ name: single.title, start: '', end: '', zone: 'WIB' }], complete: true, raw: original };
+  }
+  return single;
+}
+
+function mmCreateTaskFromVoice(res) {
+  const isAllDay = !res.time || !!res.allDay;
+  const dueTime = isAllDay ? '07:00' : res.time;
+  const due = (res.date || TODAY) + 'T' + dueTime;
+  const prof = chooseProfile({ group: res.groupId, type: '' });
+  return {
+    id: createId(),
+    title: res.title,
+    group: res.groupId || '',
+    type: '',
+    due,
+    allDay: isAllDay,
+    profile: prof.id,
+    rules: rules(prof),
+    alarm: !isAllDay || prof.a.length > 0,
+    priority: res.priority || 'normal',
+    place: res.place || '',
+    notes: res.notes || '',
+    checks: [],
+    extra: {},
+    files: [],
+    urls: [],
+    history: [{ text: 'Smart Voice', when: new Date(wallClock()).toISOString().slice(0, 16) }],
+    done: false,
+    cancel: false,
+    scheduledAt: Date.now()
+  };
+}
+
 function mmCommitVoiceResult(res, { isPopup = false } = {}) {
   if (typeof mmHaptic === 'function') mmHaptic('tick');
   else if (navigator.vibrate) try { navigator.vibrate(14); } catch {}
+
   if (res.intent === 'todo') {
-    const addedIds = [];
+    // Save in exact CHRONOLOGICAL order (morning -> night, NOT reversed!)
+    const added = [];
     for (const item of res.items) {
       const id = createId();
-      db.todos.unshift({ id, name: item.name, start: item.start || '', end: item.end || '', zone: item.zone || 'WIB', done: false });
-      addedIds.push(id);
+      added.push({ id, name: item.name, start: item.start || '', end: item.end || '', zone: item.zone || 'WIB', done: false });
       if (item.wakeAlarm && item.start) {
-        mmAddAlarm({ time: item.start, label: item.name, routine: false, enabled: true });
+        mmAddAlarm({ time: item.start, date: item.date || '', label: item.name, routine: false, enabled: true });
       }
     }
+    const addedIds = added.map(x => x.id);
+    db.todos.push(...added);
     visibility('todo', true);
     if (persist()) {
       render();
       if (hosted) scheduleSync(0);
-      undoNotice(res.items.length + ' To-Do disimpan.', () => {
+      undoNotice(added.length + ' To-Do disimpan.', () => {
         db.todos = db.todos.filter(t => !addedIds.includes(t.id));
+        persist(); render();
+      });
+    }
+  } else if (res.intent === 'multi_agenda') {
+    const created = res.items.map(mmCreateTaskFromVoice);
+    const createdIds = created.map(x => x.id);
+    tasks.push(...created);
+    if (persist()) {
+      render();
+      if (hosted) scheduleSync(0);
+      undoNotice(created.length + ' agenda disimpan.', () => {
+        db.tasks = tasks = tasks.filter(x => !createdIds.includes(x.id));
         persist(); render();
       });
     }
@@ -446,32 +625,7 @@ function mmCommitVoiceResult(res, { isPopup = false } = {}) {
       mmRemoveAlarm(a.id); render();
     });
   } else {
-    const isAllDay = !res.time || !!res.allDay;
-    const dueTime = isAllDay ? '07:00' : res.time;
-    const due = (res.date || TODAY) + 'T' + dueTime;
-    const prof = chooseProfile({ group: res.groupId, type: '' });
-    const t = {
-      id: createId(),
-      title: res.title,
-      group: res.groupId || '',
-      type: '',
-      due,
-      allDay: isAllDay,
-      profile: prof.id,
-      rules: rules(prof),
-      alarm: !isAllDay || prof.a.length > 0,
-      priority: res.priority || 'normal',
-      place: res.place || '',
-      notes: res.notes || '',
-      checks: [],
-      extra: {},
-      files: [],
-      urls: [],
-      history: [{ text: 'Smart Voice', when: new Date(wallClock()).toISOString().slice(0, 16) }],
-      done: false,
-      cancel: false,
-      scheduledAt: Date.now()
-    };
+    const t = mmCreateTaskFromVoice(res);
     tasks.push(t);
     if (persist()) {
       render();
@@ -488,9 +642,11 @@ function mmCommitVoiceResult(res, { isPopup = false } = {}) {
     let subNode = null;
     const label = res.intent === 'todo'
       ? (res.items.length + ' To-Do tersimpan')
-      : (res.intent === 'alarm'
-          ? ('Alarm ' + (res.time || '06:00').replace(':', '.') + ' dipasang')
-          : ('Agenda "' + res.title + '" tersimpan'));
+      : (res.intent === 'multi_agenda'
+          ? (res.items.length + ' Agenda tersimpan')
+          : (res.intent === 'alarm'
+              ? ('Alarm ' + (res.time || '06:00').replace(':', '.') + ' dipasang')
+              : ('Agenda "' + res.title + '" tersimpan')));
     try {
       const prevDone = $('mm-popup-done');
       if (prevDone) prevDone.remove();
@@ -527,7 +683,6 @@ function mmCommitVoiceResult(res, { isPopup = false } = {}) {
           p.then(() => setTimeout(() => finishClose(true), 350))
            .catch(() => setTimeout(() => finishClose(false), 350));
         } else {
-          // Give Firestore transaction enough time to complete before closing the window
           setTimeout(() => finishClose(true), 2400);
         }
       };
@@ -560,7 +715,10 @@ function mmOpenSmartVoice({ mode = 'auto', autoStart = true, isPopup = false } =
   let lastParsed = null;
   let recog = null;
   let listening = false;
+  let manualContinuous = false;
+  let committedText = '';
 
+  const isTodoContinuous = () => currentMode === 'todo';
   const modeLabels = { auto: 'Smart Voice', alarm: 'Voice Alarm', agenda: 'Voice Agenda', todo: 'Voice To-Do' };
   const overlay = document.createElement('div');
   overlay.id = 'mm-voice-overlay';
@@ -569,14 +727,15 @@ function mmOpenSmartVoice({ mode = 'auto', autoStart = true, isPopup = false } =
       '<div class="between">' +
         '<div>' +
           '<h3 id="mmVoiceTitle">' + safe(modeLabels[currentMode] || 'Smart Voice') + '</h3>' +
-          '<p class="hint" id="mmVoiceHint" style="margin:2px 0 0">Ketuk mikrofon atau ketik.</p>' +
+          '<p class="hint" id="mmVoiceHint" style="margin:2px 0 0">' + (currentMode === 'todo' ? 'Ketuk Stop jika sudah selesai bicara.' : 'Ketuk mikrofon atau ketik.') + '</p>' +
         '</div>' +
         '<button type="button" class="close" id="mmVoiceClose" aria-label="Tutup">' + ic('X') + '</button>' +
       '</div>' +
       '<div class="mm-voice-orb-wrap mm-sv-orb-compact">' +
         '<button type="button" class="mm-voice-orb" id="mmVoiceOrb" aria-label="Mulai bicara">' + ic('Mic') + '</button>' +
+        '<button type="button" class="mm-sv-stop-btn" id="mmVoiceStop" hidden>Selesai Bicara</button>' +
       '</div>' +
-      '<textarea class="mm-voice-input mm-sv-quote-input" id="mmVoiceText" rows="2" placeholder="Mis. Rapat besok jam 9 / Bangun jam 5"></textarea>' +
+      '<textarea class="mm-voice-input mm-sv-quote-input" id="mmVoiceText" rows="2" placeholder="' + (currentMode === 'todo' ? 'Mis. Besok jam 8 sampai 9 jalan pagi, jam 9 sampai 10 sarapan…' : 'Mis. Rapat besok jam 9 / Bangun jam 5') + '"></textarea>' +
       '<div class="mm-voice-preview mm-sv-preview-clean" id="mmVoicePreview" hidden></div>' +
       '<div class="mm-sv-footer-clean" id="mmVoiceFooterRow">' +
         '<button type="button" class="mm-sv-ghost-btn" id="mmVoiceRetry" hidden>' + ic('Mic') + ' Ulangi</button>' +
@@ -587,6 +746,7 @@ function mmOpenSmartVoice({ mode = 'auto', autoStart = true, isPopup = false } =
   document.body.appendChild(overlay);
 
   const orb = $('mmVoiceOrb');
+  const stopBtn = $('mmVoiceStop');
   const txtEl = $('mmVoiceText');
   const previewEl = $('mmVoicePreview');
   const hintEl = $('mmVoiceHint');
@@ -594,10 +754,33 @@ function mmOpenSmartVoice({ mode = 'auto', autoStart = true, isPopup = false } =
   const editBtn = $('mmVoiceEdit');
   const saveBtn = $('mmVoiceSave');
 
-  // Bridge for Android native speech recognizer (Device.speak)
+  function setListeningUi(on) {
+    listening = on;
+    orb.classList.toggle('listening', on);
+    stopBtn.hidden = !(on && isTodoContinuous());
+    if (on) {
+      hintEl.textContent = isTodoContinuous() ? 'Merekam terus… berhenti mikir aman, ketuk Selesai Bicara bila rampung.' : 'Mendengarkan…';
+    }
+  }
+
+  function stopSpeech() {
+    manualContinuous = false;
+    setListeningUi(false);
+    if (recog) { try { recog.onend = null; recog.stop(); } catch {} recog = null; }
+    try {
+      if (window.MaMindNative && typeof window.MaMindNative.stopContinuousVoice === 'function') {
+        window.MaMindNative.stopContinuousVoice();
+      }
+    } catch {}
+    if (txtEl.value.trim()) {
+      hintEl.textContent = '';
+      renderPreview();
+    }
+  }
+
+  // Bridge for Android native single-shot speech recognizer (non-To-Do)
   window._mmVoiceReceive = (words, msg) => {
-    listening = false;
-    orb.classList.remove('listening');
+    setListeningUi(false);
     if (words) {
       txtEl.value = String(words).trim();
       hintEl.textContent = '';
@@ -607,9 +790,26 @@ function mmOpenSmartVoice({ mode = 'auto', autoStart = true, isPopup = false } =
     }
   };
 
+  // Bridge for Android native CONTINUOUS speech recognizer (Voice To-Do)
+  window._mmVoiceChunk = (chunk, isFinal, errMsg) => {
+    if (errMsg) {
+      stopSpeech();
+      hintEl.textContent = errMsg;
+      return;
+    }
+    const clean = String(chunk || '').trim();
+    if (!clean) return;
+    if (isFinal) {
+      committedText = committedText ? (committedText + ' ' + clean) : clean;
+      txtEl.value = committedText;
+    } else {
+      txtEl.value = committedText ? (committedText + ' ' + clean) : clean;
+    }
+    renderPreview();
+  };
+
   function cleanupOverlay() {
-    if (recog) { try { recog.stop(); } catch {} recog = null; }
-    listening = false;
+    stopSpeech();
     document.removeEventListener('keydown', onVoiceKeyDown, true);
     if (window._mmVoiceCleanup === cleanupOverlay) window._mmVoiceCleanup = null;
     overlay.remove();
@@ -637,6 +837,7 @@ function mmOpenSmartVoice({ mode = 'auto', autoStart = true, isPopup = false } =
   }
 
   function commitNow() {
+    stopSpeech();
     if (!txtEl.value.trim()) return notify('Ucapkan atau ketik perintah.');
     const res = lastParsed || mmAnalyzeSmartVoice(txtEl.value.trim(), currentMode);
     if (res.intent === 'alarm' && !res.time) {
@@ -658,6 +859,17 @@ function mmOpenSmartVoice({ mode = 'auto', autoStart = true, isPopup = false } =
       cleanupOverlay();
       if (isPopup) try { window.close(); } catch {}
       return;
+    }
+    // Spacebar toggles mic when cursor is NOT inside an input/textarea
+    if (e.code === 'Space' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      const ae = document.activeElement;
+      const inField = ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT' || ae.tagName === 'SELECT');
+      if (!inField) {
+        e.preventDefault();
+        if (listening) stopSpeech();
+        else startSpeech();
+        return;
+      }
     }
     if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing) {
       const ae = document.activeElement;
@@ -691,14 +903,15 @@ function mmOpenSmartVoice({ mode = 'auto', autoStart = true, isPopup = false } =
       previewEl.hidden = false;
       txtEl.classList.add('is-compact');
       retryBtn.hidden = false;
-      editBtn.hidden = res.intent === 'todo';
+      editBtn.hidden = res.intent === 'todo' || res.intent === 'multi_agenda';
       saveBtn.disabled = false;
 
+      const selVal = res.intent === 'multi_agenda' ? 'agenda' : res.intent;
       const typeSelectHtml =
         '<select class="mm-sv-type-select" id="mmSvTypeSelect" aria-label="Jenis">' +
-          '<option value="agenda"' + (res.intent === 'agenda' ? ' selected' : '') + '>Agenda</option>' +
-          '<option value="alarm"' + (res.intent === 'alarm' ? ' selected' : '') + '>Alarm</option>' +
-          '<option value="todo"' + (res.intent === 'todo' ? ' selected' : '') + '>To-Do</option>' +
+          '<option value="agenda"' + (selVal === 'agenda' ? ' selected' : '') + '>Agenda</option>' +
+          '<option value="alarm"' + (selVal === 'alarm' ? ' selected' : '') + '>Alarm</option>' +
+          '<option value="todo"' + (selVal === 'todo' ? ' selected' : '') + '>To-Do</option>' +
         '</select>';
 
       const guardHtml = res.guardNote
@@ -713,6 +926,15 @@ function mmOpenSmartVoice({ mode = 'auto', autoStart = true, isPopup = false } =
               '<div class="mm-sv-todo-item">' + (i + 1) + '. <b>' + safe(it.name) + '</b>' +
               (it.start ? ' <span>· ' + it.start.replace(':', '.') + (it.end ? '–' + it.end.replace(':', '.') : '') + '</span>' : '') +
               '</div>'
+            ).join('') +
+          '</div>';
+      } else if (res.intent === 'multi_agenda') {
+        previewEl.innerHTML =
+          '<div class="mm-sv-meta-row">' + typeSelectHtml + '<span class="mm-sv-meta-sub">' + res.items.length + ' agenda</span></div>' +
+          '<div class="mm-sv-todo-list">' +
+            res.items.map((it, i) =>
+              '<div class="mm-sv-todo-item">' + (i + 1) + '. <b>' + safe(it.title) + '</b>' +
+              ' <span>· ' + safe(sdate(it.date)) + (it.time ? ' ' + it.time.replace(':', '.') : '') + '</span></div>'
             ).join('') +
           '</div>';
       } else if (res.intent === 'alarm') {
@@ -810,68 +1032,111 @@ function mmOpenSmartVoice({ mode = 'auto', autoStart = true, isPopup = false } =
 
   function startSpeech() {
     const canNativeSpeak = typeof nativeMode !== 'undefined' && nativeMode && typeof Device !== 'undefined' && typeof Device.speak === 'function';
+    const canNativeCont = typeof nativeMode !== 'undefined' && nativeMode && window.MaMindNative && typeof window.MaMindNative.startContinuousVoice === 'function';
+    const wantCont = isTodoContinuous();
+
+    // Android APK + Voice To-Do -> Native continuous SpeechRecognizer (never cuts off while thinking!)
+    if (wantCont && canNativeCont) {
+      committedText = txtEl.value.trim();
+      manualContinuous = true;
+      setListeningUi(true);
+      window.MaMindNative.startContinuousVoice();
+      return;
+    }
+
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) {
       if (canNativeSpeak) {
-        hintEl.textContent = 'Mendengarkan…';
+        setListeningUi(true);
         Device.speak();
         return;
       }
       hintEl.textContent = 'Ketik langsung di bawah.';
       return;
     }
-    try {
-      recog = new SR();
-      recog.lang = 'id-ID';
-      recog.interimResults = true;
-      recog.continuous = false;
-      listening = true;
-      orb.classList.add('listening');
-      hintEl.textContent = 'Mendengarkan…';
-      recog.onresult = ev => {
-        let transcript = '';
-        for (let i = 0; i < ev.results.length; i++) transcript += ev.results[i][0].transcript;
-        txtEl.value = transcript.trim();
-        if (ev.results[ev.results.length - 1].isFinal) {
-          listening = false;
-          orb.classList.remove('listening');
-          hintEl.textContent = '';
-          renderPreview();
-          if (!saveBtn.disabled) { try { saveBtn.focus({ preventScroll: true }); } catch {} }
-        }
-      };
-      recog.onerror = () => {
-        listening = false;
-        orb.classList.remove('listening');
+
+    committedText = wantCont ? txtEl.value.trim() : '';
+    manualContinuous = wantCont;
+
+    function bootWebRecog() {
+      try {
+        recog = new SR();
+        recog.lang = 'id-ID';
+        recog.interimResults = true;
+        recog.continuous = wantCont;
+        setListeningUi(true);
+        let sessionFinal = '';
+        recog.onresult = ev => {
+          let interim = '';
+          sessionFinal = '';
+          for (let i = 0; i < ev.results.length; i++) {
+            const t = ev.results[i][0].transcript;
+            if (ev.results[i].isFinal) sessionFinal += t + ' ';
+            else interim += t;
+          }
+          const combined = [committedText, sessionFinal.trim(), interim.trim()].filter(Boolean).join(' ').trim();
+          txtEl.value = combined;
+          if (wantCont) {
+            renderPreview();
+          } else if (ev.results[ev.results.length - 1].isFinal) {
+            setListeningUi(false);
+            hintEl.textContent = '';
+            renderPreview();
+            if (!saveBtn.disabled) { try { saveBtn.focus({ preventScroll: true }); } catch {} }
+          }
+        };
+        recog.onerror = ev => {
+          if (wantCont && manualContinuous && (ev.error === 'no-speech' || ev.error === 'aborted')) {
+            return; // onend will silently restart
+          }
+          manualContinuous = false;
+          setListeningUi(false);
+          if (canNativeSpeak && !wantCont) {
+            Device.speak();
+            return;
+          }
+          hintEl.textContent = 'Klik mikrofon / tekan Spasi untuk bicara, atau ketik lalu Enter.';
+          try { txtEl.focus({ preventScroll: true }); } catch {}
+        };
+        recog.onend = () => {
+          if (wantCont && manualContinuous && overlay.isConnected) {
+            committedText = txtEl.value.trim();
+            setTimeout(() => {
+              if (manualContinuous && overlay.isConnected) bootWebRecog();
+            }, 140);
+            return;
+          }
+          setListeningUi(false);
+        };
+        recog.start();
+      } catch {
+        manualContinuous = false;
+        setListeningUi(false);
         if (canNativeSpeak) {
           Device.speak();
           return;
         }
-        hintEl.textContent = 'Klik mikrofon untuk bicara, atau ketik lalu Enter.';
-        try { txtEl.focus({ preventScroll: true }); } catch {}
-      };
-      recog.onend = () => { listening = false; orb.classList.remove('listening'); };
-      recog.start();
-    } catch {
-      if (canNativeSpeak) {
-        Device.speak();
-        return;
+        hintEl.textContent = 'Ketuk mikrofon atau ketik.';
       }
-      hintEl.textContent = 'Ketuk mikrofon atau ketik.';
     }
+    bootWebRecog();
   }
 
   orb.onclick = () => {
-    if (listening && recog) { try { recog.stop(); } catch {} return; }
+    if (listening) { stopSpeech(); return; }
     startSpeech();
   };
-  txtEl.oninput = () => renderPreview();
+  stopBtn.onclick = () => stopSpeech();
+  txtEl.oninput = () => { committedText = txtEl.value.trim(); renderPreview(); };
   retryBtn.onclick = () => {
+    stopSpeech();
+    committedText = '';
     txtEl.value = '';
     renderPreview();
     startSpeech();
   };
   editBtn.onclick = () => {
+    stopSpeech();
     if (lastParsed) openManualEditor(lastParsed);
   };
   saveBtn.onclick = () => commitNow();
@@ -911,6 +1176,7 @@ function mmOpenSmartVoice({ mode = 'auto', autoStart = true, isPopup = false } =
 
   const initialParams = readVoiceParams();
   if (initialParams && initialParams.isPopup) {
+    window._mmSkipSplash = true;
     try { document.documentElement.classList.add('mm-popup-voice-mode'); } catch {}
     try { document.body && document.body.classList.add('mm-popup-voice-mode'); } catch {}
     try { document.title = 'MaMind Suara'; } catch {}
@@ -922,6 +1188,7 @@ function mmOpenSmartVoice({ mode = 'auto', autoStart = true, isPopup = false } =
     const p = initialParams || readVoiceParams();
     if (!p || p.action !== 'voice') return;
     launched = true;
+    window._mmSkipSplash = true;
     if (p.isPopup) {
       try { document.documentElement.classList.add('mm-popup-voice-mode'); } catch {}
       try { document.body && document.body.classList.add('mm-popup-voice-mode'); } catch {}

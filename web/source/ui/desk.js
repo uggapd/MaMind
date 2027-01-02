@@ -14,8 +14,9 @@ Object.assign(icons,{
  NextStep:'<path d="M5 5v14l10-7zM19 5v14"/>'
 });
 const deskActions={}, deskIcons={hero:'CalendarDays',sholat:'MoonStar',alarm:'AlarmClock',timer:'Stopwatch',todo:'CheckAll',reading:'BookOpen',week:'CalendarRange',stats:'ListChecks',pins:'Tack',today:'Clock3',late:'AlarmClock',next:'CalendarDays',summary:'Bell'};
-const baseOrder=Object.keys(blocks);
-const rawOrder=()=>[...new Set([...(cfg.deskOrder||cfg.blocks),...baseOrder])].filter(k=>Object.hasOwn(blocks,k));
+const MM_PRUNED_BLOCKS=new Set(['reading','pins','stats','summary','today']);
+const baseOrder=Object.keys(blocks).filter(k=>!MM_PRUNED_BLOCKS.has(k));
+const rawOrder=()=>[...new Set([...(cfg.deskOrder||cfg.blocks),...baseOrder])].filter(k=>Object.hasOwn(blocks,k)&&!MM_PRUNED_BLOCKS.has(k));
 function liveKeys(){
  let keys=rawOrder().filter(k=>cfg.blocks.includes(k));
  if(cfg.todoPin&&keys.includes('todo'))keys=['todo',...keys.filter(k=>k!=='todo')];
@@ -48,16 +49,13 @@ function taskLine(item){
 function toDoCard(){
  const done=db.todos.filter(t=>t.done),left=db.todos.filter(t=>!t.done);
  const counter=db.todos.length?'<span class="countBadge">'+done.length+'/'+db.todos.length+'</span>':'';
- const notifOn=typeof mmTodoNotifEnabled==='function'?mmTodoNotifEnabled():true;
  const caption='<div class="sectionhead"><h2>To-Do List '+counter+'</h2><div class="mm-head-actions">'+
    btn(ic('Mic')+' Suara','mmTodoVoice','mm-pill-btn')+
-   btn('Notif: '+(notifOn?'On':'Off'),'mmTodoNotifToggle','mm-pill-btn'+(notifOn?' active':''))+
    (db.todos.length?btn('Hapus Semua','mmTodoClearAll','mm-pill-btn danger-soft'):'')+
-   miniIcon('Tack',cfg.todoPin?'Lepas sematan':'Sematkan ke atas','todoPin','','pinTask','aria-pressed="'+!!cfg.todoPin+'"')+
  '</div></div>';
  return '<section class="card todoCard">'+caption+
  (db.todos.length?'<div class="progressLine" role="progressbar" aria-label="To-do selesai" aria-valuenow="'+done.length+'" aria-valuemin="0" aria-valuemax="'+db.todos.length+'"><i style="width:'+100*done.length/db.todos.length+'%"></i></div>':'')+
- (left.length?left.slice(0,showAllTodos?undefined:5).map(taskLine).join(''):hint(done.length?'Semua sudah selesai.':'Catat hal yang ingin kamu kerjakan.'))+
+ (left.length?left.slice(0,showAllTodos?undefined:5).map(taskLine).join(''):(done.length?hint('Semua sudah selesai.'):''))+
  (left.length>5?btn(showAllTodos?'Ringkas':'Lihat '+(left.length-5)+' lainnya','moreTodo','link'):'')+
  (done.length?btn(ic('ChevronRight')+'Selesai ('+done.length+')','todoFinished','seeDone','aria-expanded="'+finishedOpen+'"')+(finishedOpen?done.map(taskLine).join(''):''):'')+
  btn(ic('Plus')+' Buat to do list','todoNew','makeTodo')+'</section>';
@@ -135,8 +133,7 @@ let arrangement=null;
 function arrangeDesk(){
  arrangement={widths:new Set(Array.isArray(cfg.wideUnits)?cfg.wideUnits:[]),order:rawOrder(),shown:new Set(cfg.blocks),pinned:!!cfg.todoPin};
  openSheet(sheetTitle('Atur beranda')+'<div id="deskSettings">'+
- '<p class="deskSub">Seret kartu untuk mengurutkan. Ketuk ikon mata untuk menampilkan atau menyembunyikan.</p>'+
- '<div id="organize"></div><p class="deskSub">Perubahan hanya berlaku pada perangkat ini.</p></div>'+
+ '<div id="organize"></div></div>'+
  '<div class="applyDesk">'+btn('Atur ulang','originalDesk','link')+btn('Simpan','applyDesk','primary')+'</div>');
  paintRows();
 }

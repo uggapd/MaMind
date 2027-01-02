@@ -1,42 +1,47 @@
 const settingSections={
- agenda:['Agenda & kelompok','Layers',''],
- alarms:['Alarm & suara','AlarmClock',''],
- alerts:['Notifikasi','Bell',''],
- look:['Tampilan','Palette',''],
- data:['Data & kalender','BriefcaseBusiness','']
+ look:['Tampilan & Beranda','Palette',''],
+ alarms:['Alarm, Suara & Getaran','AlarmClock',''],
+ agenda:['Kategori & Riwayat','Layers',''],
+ data:['Akun & Data','BriefcaseBusiness','']
 };
 function settings(){
  setAccent(readAccent());
  const p=JSON.parse(Device.accessStatus());
- const help=!p.notifications?'Izinkan notifikasi':!p.exact?'Aktifkan alarm tepat waktu':p.error||cfg.board&&!p.board?'Periksa izin':'';
- const rows=Object.entries(settingSections).filter(([k])=>nativeMode||k!=='alerts').map(([key,[title,icon,sub]])=>menuRow(icon,title,sub,'prefMenu',key));
- rows.unshift(menuRow('HistoryClock','Riwayat & arsip','','mmOpenHistory','done'),menuRow('Palette','Warna aplikasi',(Object.keys(accents).find(k=>accents[k]===readAccent())||readAccent().toUpperCase()),'palettePanel'),menuRow('Adjust','Atur beranda','','arrange'),menuRow('MoonStar','Sholat 5 Waktu',typeof mmSholatCfg==='function'?mmSholatCfg().city:'','mmSholatSettings'),menuRow('Music','Nada dering & suara','','mmToneStudio'),menuRow('Stopwatch','Timer belajar','','openClock'));
- const test=menuRow('Music',nativeMode?'Izin & uji alarm':'Izin & uji layar',nativeMode?help:'','permissions');
- if(!nativeMode||p.notifications&&p.exact&&!p.error&&(!cfg.board||p.board))rows.push(test);else rows.unshift(test);
- openSheet(sheetTitle('Pengaturan')+profileEntry()+'<div class="menu settingsMenu">'+rows.join('')+'</div><p class="version">'+btn('MaMind v1.0','about','link')+'</p>');
+ const accentLabel=(Object.keys(accents).find(k=>accents[k]===readAccent())||readAccent().toUpperCase());
+ const sholatCity=typeof mmSholatCfg==='function'?mmSholatCfg().city:'';
+ const help=!p.notifications||!p.exact||!p.microphone||!p.location?'Perlu izin':'';
+ const rows=[
+  menuRow('Palette','Tampilan & Beranda',accentLabel,'prefMenu','look'),
+  menuRow('AlarmClock','Alarm, Suara & Getaran','','prefMenu','alarms'),
+  menuRow('MoonStar','Sholat 5 Waktu',sholatCity,'mmSholatSettings'),
+  menuRow('Layers','Kategori & Riwayat','','prefMenu','agenda'),
+  menuRow('Bell','Izin & Uji Pengingat',nativeMode?help:'','permissions'),
+  menuRow('Cloud','Akun & Data',hosted?'Akun Google':'Lokal','prefMenu','data')
+ ];
+ openSheet(sheetTitle('Pengaturan')+profileEntry()+'<div class="menu settingsMenu">'+rows.join('')+'</div><p class="version">'+btn('MaMind v1.0.5','about','link')+'</p>');
 }
 function prefMenu(key){
- const item=(icon,title,hint,key)=>menuRow(icon,title,hint,'prefEdit',key);
- const status=x=>x?'Aktif':'Nonaktif';
+ const item=(icon,title,hint,k)=>menuRow(icon,title,hint,'prefEdit',k);
+ const vibMap={off:'Mati',soft:'Lembut',medium:'Sedang',strong:'Kuat'};
+ const vibCur=typeof mmVibrateStrength==='function'?mmVibrateStrength():'medium';
  const pages={
-  agenda:()=>item('Clock3','Pintasan waktu',cfg.favorite.replace(':','.')+' · '+cfg.morning.replace(':','.'),'shortcuts')+
-   menuRow('Layers','Kelompok & jenis','','manage'),
-  alarms:()=>menuRow('AlarmClock','Profil pengingat',profile(cfg.profile).name,'profiles')+
-   item('Clock3','Tunda alarm',durationLabel(cfg.snooze),'snooze')+
-   item('Bell','Fokus & jam tenang',cfg.focus?'Fokus aktif':cfg.quiet?cfg.from+' – '+cfg.to:'Nonaktif','quiet'),
-  alerts:()=>item('Bell','Agenda di panel notifikasi',cfg.board?durationLabel(cfg.lead)+' sebelumnya':'Nonaktif','board')+
-   (cfg.board?item('Settings2','Isi & tombol panel','','buttons')+
-   item('Clock3','Pengulangan & keterlambatan','','late'):'')+
-   item('CalendarRange','Ringkasan agenda','Malam: '+status(cfg.night)+' · Mingguan: '+status(cfg.week),'summaries')+
-   item('Pencil','Teks & privasi',cfg.private?'Judul disamarkan':'Normal','privacy'),
-  look:()=>item('Palette','Tema & ukuran teks',({system:'Sistem',light:'Terang',dark:'Gelap'})[cfg.theme]+' · '+cfg.scale+' px','style')+
-   item('House','Isi beranda','','blocks')+
-   item('Layers','Navigasi','','nav'),
-  data:()=>menuRow('Cloud','Akun & perangkat','','account')+menuRow('BriefcaseBusiness','Cadangan data','','backup')+
-   (nativeMode?menuRow('CalendarDays','Kalender HP','','calList'):'')+
-   menuRow('ListChecks','Statistik','','dataStats')
+  look:()=>menuRow('Palette','Warna aplikasi',Object.keys(accents).find(k=>accents[k]===readAccent())||'','palettePanel')+
+   item('Settings2','Tema & ukuran teks',({system:'Sistem',light:'Terang',dark:'Gelap'})[cfg.theme],'style')+
+   menuRow('Adjust','Atur beranda','','arrange'),
+  alarms:()=>menuRow('Music','Nada dering & suara','','mmToneStudio')+
+   menuRow('Bell','Kekuatan getaran',vibMap[vibCur]||'Sedang','permissions')+
+   item('Clock3','Durasi tunda',durationLabel(cfg.snooze),'snooze')+
+   menuRow('AlarmClock','Profil pengingat',profile(cfg.profile).name,'profiles')+
+   item('MoonStar','Mode fokus & jam tenang',cfg.focus?'Fokus aktif':cfg.quiet?cfg.from+'–'+cfg.to:'Nonaktif','quiet'),
+  agenda:()=>menuRow('Layers','Kelompok & jenis','','manage')+
+   menuRow('HistoryClock','Riwayat & arsip','','mmOpenHistory','done')+
+   menuRow('ListChecks','Statistik','','dataStats'),
+  data:()=>menuRow('Cloud','Akun & sinkronisasi',hosted?'Akun Google':'Lokal','account')+
+   menuRow('BriefcaseBusiness','Cadangan & pulihkan','','backup')+
+   (nativeMode?menuRow('CalendarDays','Kalender HP','','calList'):'')
  };
- openSheet(managerHeading(settingSections[key][0],'settings')+'<div class="menu">'+pages[key]()+'</div>');
+ const meta=settingSections[key]||['Pengaturan'];
+ openSheet(managerHeading(meta[0],'settings')+'<div class="menu">'+(pages[key]?pages[key]():'')+'</div>');
 }
 function permissions(){
  const vibCur=typeof mmVibrateStrength==='function'?mmVibrateStrength():'medium';
@@ -53,7 +58,7 @@ function permissions(){
 
  if(!nativeMode){
   const enabled=window.Notification?.permission==='granted';
-  return openSheet(managerHeading('Izin & uji layar','settings')+
+  return openSheet(managerHeading('Izin & Uji Pengingat','settings')+
    '<div id="permissions" class="stack">'+
     '<div class="settingsRow"><b>Notifikasi</b>'+btn(enabled?'Aktif':'Izinkan','mmReqNotif','chip')+'</div>'+
     '<div class="settingsRow"><b>Mikrofon</b>'+btn('Izinkan','mmReqMic','chip')+'</div>'+
@@ -61,8 +66,10 @@ function permissions(){
    '</div>'+vibBlock+testHub);
  }
  const p=JSON.parse(Device.accessStatus());
+ const needsRuntime=!p.notifications||!p.microphone||!p.location;
  function line(s,k){return '<div class="settingsRow"><b>'+s+'</b>'+btn(p[k]?'Aktif':'Aktifkan','permission','chip','data-val="'+k+'" '+(p[k]&&k!=='notifications'?'disabled':''))+'</div>'}
- openSheet(managerHeading('Izin & uji alarm','settings')+
+ openSheet(managerHeading('Izin & Uji Pengingat','settings')+
+  (needsRuntime?btn('Izinkan Semua (Notif, Mic, GPS)','mmReqAllPerms','primary'):'')+
   '<div id="permissions">'+
    line('Notifikasi','notifications')+
    line('Mikrofon','microphone')+
@@ -70,10 +77,10 @@ function permissions(){
    line('Alarm tepat waktu','exact')+
    line('Layar penuh','full')+
   '</div>'+
+  '<div class="settingsRow"><b>Asisten Digital (Tombol Power)</b>'+btn('Atur','mmOpenAssistant','chip')+'</div>'+
   vibBlock+
   testHub+
-  btn('Uji alarm terkunci (1 menit)','testAlarm','secondary',p.exact&&p.notifications?'':'disabled')+
-  (p.error?'<p class="warning">Periksa izin lalu buka ulang aplikasi.</p>':''));
+  btn('Uji alarm terkunci (1 menit)','testAlarm','secondary',p.exact&&p.notifications?'':'disabled'));
 }
 function profileList(){
  openSheet((draft?.page==='alarm'?managerHeading('Profil pengingat','returnAlarm'):backTitle('Profil pengingat','prefMenu','alarms'))+

@@ -152,30 +152,8 @@ const mmRingSfx = (() => {
     } catch {}
   }
 
-  function playDragStep(kind, stepIndex) {
-    try {
-      if (window.MaMindNative && typeof window.MaMindNative.playDragSfx === 'function') {
-        window.MaMindNative.playDragSfx(kind, stepIndex);
-        return;
-      }
-    } catch {}
-    const ctx = getCtx();
-    if (!ctx) return;
-    const scale = kind === 'sholat' ? SHOLAT_NOTES : DEW_NOTES;
-    const freq = scale[Math.max(0, Math.min(scale.length - 1, stepIndex))];
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const g = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(freq, now);
-    osc.frequency.exponentialRampToValueAtTime(freq * 1.015, now + 0.08);
-    g.gain.setValueAtTime(0.0001, now);
-    g.gain.linearRampToValueAtTime(kind === 'sholat' ? 0.16 : 0.22, now + 0.008);
-    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.15);
-    osc.connect(g);
-    g.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.17);
+  function playDragStep() {
+    // Silent during drag; only completion SFX plays on full release.
   }
 
   function playFallbackDone(kind) {
@@ -469,7 +447,6 @@ function mmOpenRingScreen(opts = {}) {
     startX = e.clientX - currentX;
     knob.setPointerCapture(e.pointerId);
     mmRingSfx.duckActiveTone(0.04);
-    mmRingSfx.playDragStep(kind, 0);
   });
 
   knob.addEventListener('pointermove', e => {
@@ -484,7 +461,6 @@ function mmOpenRingScreen(opts = {}) {
     const step = Math.min(6, Math.floor(ratio * 7));
     if (step > lastStep) {
       lastStep = step;
-      mmRingSfx.playDragStep(kind, step);
     }
 
     if (ratio >= 0.85 && !hitMax) {
