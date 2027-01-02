@@ -69,7 +69,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#
 button{font:inherit;border:0;background:none;color:inherit;cursor:pointer}
 .ico{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round;display:inline-block;vertical-align:middle}
 """ + mamind_css + """
-#mm-ring-screen{position:fixed!important;inset:0!important;padding:max(42px,env(safe-area-inset-top)) 22px max(34px,env(safe-area-inset-bottom))!important}
+#mm-ring-screen{position:fixed!important;inset:0!important;padding:max(46px,env(safe-area-inset-top)) 22px max(66px,calc(env(safe-area-inset-bottom) + 46px))!important}
 .mm-swipe-knob{touch-action:none!important;will-change:transform}
 .mm-swipe-knob .ico{width:24px;height:24px}
 .mm-ring-chip .ico{width:15px;height:15px}
@@ -215,7 +215,7 @@ window.initRing = function(opts){
     lastStep = 0;
     startX = clientX - currentX;
     if (pointerId != null) { try { knob.setPointerCapture(pointerId); } catch {} }
-    try { N.duck && N.duck(0.15); } catch {}
+    try { N.duck && N.duck(0.04); } catch {}
     try { N.dragStep && N.dragStep(0); } catch {}
   }
 
@@ -317,4 +317,4 @@ if audio_pub.exists():
         if fp.exists():
             shutil.copy2(fp, res_raw / sfx)
 
-print('Built MaMind v1.0.2 Android assets/index.html + assets/ring.html + offline fonts & audio successfully.')
+print('Built MaMind v1.0.3 Android assets/index.html + assets/ring.html + offline fonts & audio successfully.')
