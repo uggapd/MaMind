@@ -216,7 +216,6 @@ window.initRing = function(opts){
     startX = clientX - currentX;
     if (pointerId != null) { try { knob.setPointerCapture(pointerId); } catch {} }
     try { N.duck && N.duck(0.04); } catch {}
-    try { N.dragStep && N.dragStep(0); } catch {}
   }
 
   function onMove(clientX){
@@ -231,7 +230,6 @@ window.initRing = function(opts){
     const step = Math.min(6, Math.floor(ratio * 7));
     if (step > lastStep){
       lastStep = step;
-      try { N.dragStep && N.dragStep(step); } catch {}
     }
     if (ratio >= 0.84 && !hitMax){
       hitMax = true;
@@ -317,4 +315,4 @@ if audio_pub.exists():
         if fp.exists():
             shutil.copy2(fp, res_raw / sfx)
 
-print('Built MaMind v1.0.3 Android assets/index.html + assets/ring.html + offline fonts & audio successfully.')
+print('Built MaMind v1.0.5 Android assets/index.html + assets/ring.html + offline fonts & audio successfully.')
