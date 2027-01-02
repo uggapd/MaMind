@@ -11,7 +11,9 @@ import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.*;
 import android.provider.Settings;
+import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
 import android.view.*;
 import android.webkit.*;
 import android.widget.*;
@@ -62,7 +64,7 @@ public class MainActivity extends Activity {
             finally{file.delete();pendingFile=null;exporting=false;}
         },"MaMindersExport").start();
     }
-    private static final int NOTIFS=21, VOICE=22, LOC=23;
+    private static final int NOTIFS=21, VOICE=22, LOC=23, ALL_PERMS=24;
     private GeolocationPermissions.Callback pendingGeoCb;
     private String pendingGeoOrigin;
     private WebView web;
@@ -74,7 +76,10 @@ public class MainActivity extends Activity {
     }
     private boolean ready;
     private String pendingOpen="",pendingVoice=null,pendingVoiceStatus="";
-    private boolean pendingOpenVoice=false;
+    private boolean pendingOpenVoice=false, pendingSkipSplash=false;
+    private SpeechRecognizer continuousSr;
+    private boolean continuousVoiceActive=false;
+    private final Handler voiceHandler=new Handler(Looper.getMainLooper());
     private final SharedPreferences.OnSharedPreferenceChangeListener listener=(p,k)->{
         if(Planner.STATE.equals(k))runOnUiThread(()->js("window.deviceRefresh?.()"));
     };
@@ -164,7 +169,8 @@ public class MainActivity extends Activity {
     }
     private void readOpen(Intent i) {
         String id=i.getStringExtra("id");pendingOpen=(id!=null&&id.length()<160)?id:"";
-        if("voice".equals(i.getStringExtra("action"))){pendingOpenVoice=true;i.removeExtra("action");}
+        if("voice".equals(i.getStringExtra("action"))){pendingOpenVoice=true;pendingSkipSplash=true;i.removeExtra("action");}
+        if(i.getBooleanExtra("skipSplash",false)){pendingSkipSplash=true;i.removeExtra("skipSplash");}
     }
     @Override public void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);readOpen(i);deliver();}
     @Override public void onStart(){super.onStart();google.observe();}
@@ -176,6 +182,7 @@ public class MainActivity extends Activity {
         super.onSaveInstanceState(b);b.putString("voice",pendingVoice);b.putString("voiceStatus",pendingVoiceStatus);
     }
     @Override public void onDestroy(){
+        stopContinuousVoiceInternal();
         releasePreviewPlayer();
         Planner.prefs(this).unregisterOnSharedPreferenceChangeListener(listener);
         if(fileCallback!=null){fileCallback.onReceiveValue(null);fileCallback=null;}
@@ -187,6 +194,7 @@ public class MainActivity extends Activity {
     private void deliver(){
         if(!ready)return;
         if(!pendingOpen.isEmpty()){js("window.openAgenda("+JSONObject.quote(pendingOpen)+")");pendingOpen="";getIntent().removeExtra("id");}
+        if(pendingSkipSplash){pendingSkipSplash=false;js("window._mmSkipSplash=true;if(window.mmDismissSplashNow)window.mmDismissSplashNow();");}
         if(pendingOpenVoice){pendingOpenVoice=false;js("window.mmOpenSmartVoice&&window.mmOpenSmartVoice({mode:'auto',autoStart:true})");}
         if(pendingVoice!=null){
             js("window.gotVoice("+JSONObject.quote(pendingVoice)+","+JSONObject.quote(pendingVoiceStatus)+")");
@@ -233,7 +241,124 @@ public class MainActivity extends Activity {
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] grants){
         super.onRequestPermissionsResult(code,permissions,grants);
         if(code==LOC&&pendingGeoCb!=null){pendingGeoCb.invoke(pendingGeoOrigin,locationPermission(),false);pendingGeoCb=null;pendingGeoOrigin=null;}
+        if(code==ALL_PERMS){js("window.mmPermsUpdated?.()");}
         if(code==34&&calendarPermission())js("window.calendarReady?.()");js("window.deviceRefresh?.()");
+    }
+    private void requestAllStartupPermissions(){
+        List<String> req=new ArrayList<>();
+        if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
+            req.add(Manifest.permission.POST_NOTIFICATIONS);
+            Planner.prefs(this).edit().putBoolean("asked",true).apply();
+        }
+        if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
+            req.add(Manifest.permission.RECORD_AUDIO);
+            Planner.prefs(this).edit().putBoolean("askedMic",true).apply();
+        }
+        if(!locationPermission()){
+            req.add(Manifest.permission.ACCESS_FINE_LOCATION);
+            req.add(Manifest.permission.ACCESS_COARSE_LOCATION);
+            Planner.prefs(this).edit().putBoolean("askedLoc",true).apply();
+        }
+        if(!req.isEmpty()){
+            requestPermissions(req.toArray(new String[0]),ALL_PERMS);
+        }else{
+            js("window.mmPermsUpdated?.()");
+        }
+    }
+    private void openAssistantSettingsPage(){
+        try{
+            startActivity(new Intent(Settings.ACTION_VOICE_INPUT_SETTINGS));
+        }catch(Exception e){
+            try{
+                startActivity(new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS));
+            }catch(Exception ex){
+                message("Buka Setelan HP -> Aplikasi Default -> Asisten Digital -> pilih MaMind.");
+            }
+        }
+    }
+    private void startContinuousVoiceInternal(){
+        if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
+            access("microphone");
+            js("window._mmVoiceChunk?.('',true,'Izinkan mikrofon terlebih dahulu.')");
+            return;
+        }
+        if(!SpeechRecognizer.isRecognitionAvailable(this)){
+            js("window._mmVoiceChunk?.('',true,'Pengenal suara tidak tersedia di perangkat ini.')");
+            return;
+        }
+        stopContinuousVoiceInternal();
+        continuousVoiceActive=true;
+        launchContinuousSession();
+    }
+    private void launchContinuousSession(){
+        if(!continuousVoiceActive||isFinishing()||isDestroyed())return;
+        try{
+            if(continuousSr!=null){
+                try{continuousSr.destroy();}catch(Exception ignored){}
+                continuousSr=null;
+            }
+            continuousSr=SpeechRecognizer.createSpeechRecognizer(this);
+            continuousSr.setRecognitionListener(new RecognitionListener(){
+                @Override public void onReadyForSpeech(Bundle params){}
+                @Override public void onBeginningOfSpeech(){}
+                @Override public void onRmsChanged(float rmsdB){}
+                @Override public void onBufferReceived(byte[] buffer){}
+                @Override public void onEndOfSpeech(){}
+                @Override public void onEvent(int eventType,Bundle params){}
+                @Override public void onPartialResults(Bundle partial){
+                    if(!continuousVoiceActive||partial==null)return;
+                    ArrayList<String> list=partial.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    if(list!=null&&!list.isEmpty()&&list.get(0)!=null){
+                        js("window._mmVoiceChunk?.("+JSONObject.quote(list.get(0))+",false,'')");
+                    }
+                }
+                @Override public void onResults(Bundle results){
+                    if(results!=null){
+                        ArrayList<String> list=results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                        if(list!=null&&!list.isEmpty()&&list.get(0)!=null&&!list.get(0).trim().isEmpty()){
+                            js("window._mmVoiceChunk?.("+JSONObject.quote(list.get(0).trim())+",true,'')");
+                        }
+                    }
+                    if(continuousVoiceActive){
+                        voiceHandler.removeCallbacksAndMessages(null);
+                        voiceHandler.postDelayed(MainActivity.this::launchContinuousSession,140);
+                    }
+                }
+                @Override public void onError(int error){
+                    if(!continuousVoiceActive)return;
+                    if(error==SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS){
+                        stopContinuousVoiceInternal();
+                        js("window._mmVoiceChunk?.('',true,'Izin mikrofon diperlukan.')");
+                        return;
+                    }
+                    // Restart silently on silence/no-match so user can pause & think freely!
+                    int delay=(error==SpeechRecognizer.ERROR_RECOGNIZER_BUSY)?350:160;
+                    voiceHandler.removeCallbacksAndMessages(null);
+                    voiceHandler.postDelayed(MainActivity.this::launchContinuousSession,delay);
+                }
+            });
+            Intent it=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE,"id-ID")
+                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true)
+                .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,1)
+                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,4500L)
+                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,3500L);
+            continuousSr.startListening(it);
+        }catch(Exception e){
+            stopContinuousVoiceInternal();
+            js("window._mmVoiceChunk?.('',true,'Gagal memulai mikrofon.')");
+        }
+    }
+    private void stopContinuousVoiceInternal(){
+        continuousVoiceActive=false;
+        voiceHandler.removeCallbacksAndMessages(null);
+        if(continuousSr!=null){
+            try{continuousSr.stopListening();}catch(Exception ignored){}
+            try{continuousSr.cancel();}catch(Exception ignored){}
+            try{continuousSr.destroy();}catch(Exception ignored){}
+            continuousSr=null;
+        }
     }
     private void dictate(){
         Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -446,7 +571,19 @@ public class MainActivity extends Activity {
             runOnUiThread(MainActivity.this::releasePreviewPlayer);
         }
         @JavascriptInterface public void playDragSfx(String kind,int step){
-            RingService.playAlarmDragSfx(kind,step);
+            // Intentionally silent while dragging; only completion SFX plays on full release.
+        }
+        @JavascriptInterface public void requestAllPermissions(){
+            runOnUiThread(MainActivity.this::requestAllStartupPermissions);
+        }
+        @JavascriptInterface public void openAssistantSettings(){
+            runOnUiThread(MainActivity.this::openAssistantSettingsPage);
+        }
+        @JavascriptInterface public void startContinuousVoice(){
+            runOnUiThread(MainActivity.this::startContinuousVoiceInternal);
+        }
+        @JavascriptInterface public void stopContinuousVoice(){
+            runOnUiThread(MainActivity.this::stopContinuousVoiceInternal);
         }
         @JavascriptInterface public void playDoneSfx(String kind){
             RingService.playAlarmDoneSfx(MainActivity.this,kind);

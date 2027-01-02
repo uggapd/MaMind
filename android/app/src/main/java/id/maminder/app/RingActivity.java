@@ -290,7 +290,7 @@ public class RingActivity extends Activity {
 
     private final class RingBridge {
         @JavascriptInterface public void duck(float level) { RingService.setDuck(level); }
-        @JavascriptInterface public void dragStep(int idx) { RingService.playAlarmDragSfx(kind, idx); }
+        @JavascriptInterface public void dragStep(int idx) { /* Silent during drag; completion SFX plays on release */ }
         @JavascriptInterface public void haptic(String type) { RingService.vibrateWithStrength(RingActivity.this, type); }
         @JavascriptInterface public void complete() { runOnUiThread(RingActivity.this::completePrimary); }
         @JavascriptInterface public void snooze() { runOnUiThread(RingActivity.this::triggerSnooze); }
